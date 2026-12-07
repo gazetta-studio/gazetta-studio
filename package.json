@@ -40,7 +40,7 @@
     "@biomejs/biome": "2.6.9",
     "@playwright/test": "^1.65.1",
     "@storybook/addon-a11y": "^10.6.9",
-    "@storybook/addon-themes": "^10.6.9",
+    "@storybook/addon-themes": "^11.0.2",
     "@storybook/addon-vitest": "^10.6.9",
     "@storybook/vue3-vite": "^10.6.9",
     "@vitest/browser": "^5.1.2",
