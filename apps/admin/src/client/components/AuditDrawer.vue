@@ -226,8 +226,8 @@ function scopeLabel(event: AuditEvent): string {
       </p>
       <p class="hint">
         Configured providers: <strong>{{ sinksWithoutLinks.map(s => s.name).join(', ') }}</strong>.
-        Configure <code>history</code> as a peer provider in
-        <code>site.config.ts</code>'s <code>admin.audit.providers</code> for in-admin browsing.
+        Configure the <code>history</code> provider in
+        <code>site.config.ts</code>'s <code>admin.audit</code> for in-admin browsing.
       </p>
     </div>
 

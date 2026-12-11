@@ -24,13 +24,14 @@ export default defineSite({
   // },
 
   // Audit log (optional). Audit is on by default with sensible
-  // privacy defaults — events stored in each target's
+  // privacy defaults — every event is stored on the editing target, in
   // `.gazetta/audit/events-{instance}.jsonl`. See docs/audit.md for
   // the full reference: privacy modes, retention windows,
   // capability gating, deployment patterns.
   //
   // admin: {
   //   audit: {
+  //     provider: 'history',         // required when the block is present
   //     // strict: false,            // default — fail-open. true = block writes on audit failure (HIPAA / SOC 2)
   //     // actorPseudonym: 'none',   // 'none' | 'sha256' (requires GAZETTA_AUDIT_ACTOR_SALT env var)
   //     // recordSourceIp: 'none',   // 'none' | 'raw' | 'hashed' | 'truncated'
