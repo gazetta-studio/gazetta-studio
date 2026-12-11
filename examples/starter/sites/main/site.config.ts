@@ -31,7 +31,6 @@ export default defineSite({
   //
   // admin: {
   //   audit: {
-  //     provider: 'history',         // required when the block is present
   //     // strict: false,            // default — fail-open. true = block writes on audit failure (HIPAA / SOC 2)
   //     // actorPseudonym: 'none',   // 'none' | 'sha256' (requires GAZETTA_AUDIT_ACTOR_SALT env var)
   //     // recordSourceIp: 'none',   // 'none' | 'raw' | 'hashed' | 'truncated'
