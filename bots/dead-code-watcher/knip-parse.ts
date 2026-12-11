@@ -48,7 +48,7 @@ export interface Finding {
 export interface KnipReport {
   issues: KnipIssueRecord[]
 }
-export interface KnipNamed {
+interface KnipNamed {
   name: string
 }
 interface KnipIssueRecord {
