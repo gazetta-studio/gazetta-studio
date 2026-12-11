@@ -51,7 +51,7 @@ export interface KnipReport {
 export interface KnipNamed {
   name: string
 }
-export interface KnipIssueRecord {
+interface KnipIssueRecord {
   file: string
   files?: KnipNamed[]
   exports?: KnipNamed[]
