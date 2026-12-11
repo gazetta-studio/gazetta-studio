@@ -70,7 +70,7 @@ Recorded actions:
 | `elevation-end`     | An elevation is ended early, by the client or in the browser (one that runs out records nothing) |
 | `sign-in`           | A write request was refused before a route was matched (below), or the count of such refusals for an hour |
 
-Not recorded today:
+Not recorded today when they succeed (a refused attempt is recorded, as `save` or `delete`, like any refused write):
 
 - Creating a page or fragment (`POST`): only later saves are
 - Uploading, replacing, renaming or deleting an asset, its language versions or its alt text (an upload is recorded only under strict mode; hooks that run still record `hook-fired`)
@@ -298,7 +298,7 @@ export default defineSite({
   // ...
   admin: {
     audit: {
-      provider: 'history',        // required in the block; the only option today
+      provider: 'history',        // the only option today (default; can omit)
       strict: false,              // default — fail-open
       actorPseudonym: 'none',     // 'none' | 'sha256'
       recordSourceIp: 'none',     // 'none' | 'raw' | 'hashed' | 'truncated'
@@ -313,7 +313,7 @@ export default defineSite({
 })
 ```
 
-Leave the `admin.audit` block out for the defaults (history provider, no pseudonymization, no IP or user-agent recording, no retention). When you add the block, `provider: 'history'` is required; the admin refuses to start without it. The other fields are optional.
+All fields are optional, `provider` included. Leaving the `admin.audit` block out gives the defaults: history provider, no pseudonymization, no IP or user-agent recording, no retention.
 
 ### Privacy posture
 
