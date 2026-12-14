@@ -85,6 +85,8 @@ Per-target history powers undo and rollback. The default keeps the 50 most recen
 
 History blobs are managed by Gazetta. Do not edit, delete, expire, or restrict access to them outside Gazetta while a revision may still reference them. A save or publish reuses unchanged blobs by hash without checking their contents or availability. If an old blob is missing or unreadable, the error appears when an operation needs its bytes, such as undo or rollback, rather than during an unrelated edit. The first revision still scans the target's existing content.
 
+On Windows, history treats forward slashes and backslashes as aliases when they address the same file. New saves use one history path per changed file. If an older revision has two spellings for one path and they disagree about its contents, undo or rollback to that revision refuses to guess which version to restore. An explicitly recorded deletion takes precedence over a leftover alternate spelling. Old revisions are not rewritten: if a later historical snapshot lost the deletion evidence, restoring it cannot reconstruct that evidence. A run revert skips items whose version before or after the run is ambiguous, even when forced.
+
 ## `siteUrl`
 
 The target's public base URL, for example `https://example.com`. Publish uses it for the sitemap, robots.txt and locale alternate links; `gazetta deploy` derives a worker's route binding from it; and a Cloudflare cache purge auto-detects the zone from it.

@@ -64,6 +64,32 @@ describe('the run index', () => {
     ])
   })
 
+  it('merges legacy colon filenames with the filesystem-safe index entries without a name collision', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    const items = `${ROOT}/runs/r1/items`
+    await storage.mkdir(items)
+    await storage.writeFile(`${items}/pages.home:fr`, '')
+    await storage.writeFile(`${items}/fragments.header:ar`, '')
+    await storage.writeFile(`${items}/pages.home%3Afr`, '')
+    await storage.writeFile(`${items}/pages.home%3A:fr`, '')
+    const expected = ['fragments.header:ar', 'pages.home%3A:fr', 'pages.home%3Afr', 'pages.home:fr']
+    expect(await index.listItems('r1')).toEqual(expected)
+
+    await index.record('r1', 'rev-1-1-aaaaaaaa', [
+      'pages/home/page.fr.json',
+      'fragments/header/fragment.ar.json',
+      'pages/home%3A/page.fr.json',
+    ])
+    expect(await index.listItems('r1')).toEqual(expected)
+    const names = (await storage.readDir(items)).map(entry => entry.name)
+    expect(names).toHaveLength(7)
+    for (const name of names.filter(name => !name.includes(':') && name !== 'pages.home%3Afr')) {
+      await storage.rm(`${items}/${name}`)
+    }
+    expect(await index.listItems('r1')).toEqual(expected)
+  })
+
   it('deletes a run', async () => {
     const index = createRunIndex(memoryStorage(), ROOT)
     await index.record('r1', 'rev-1-1-aaaaaaaa', ['pages/home/page.json'])

@@ -147,32 +147,137 @@ describe('creating records history (#1734)', () => {
 })
 
 describe('admin save reuses history hashes (#1657)', () => {
-  it('avoids old blob reads and preserves separate histories for two default-configured targets', async () => {
-    const { app, local, secondary } = setup()
-    const paths = { local: 'local-only.bin', secondary: 'secondary-only.bin' }
-    const histories = {
-      local: createHistoryProvider({ storage: local }),
-      secondary: createHistoryProvider({ storage: secondary }),
+  it('avoids old blob reads and preserves separate histories for two default-configured targets', async ({
+    onTestFinished,
+  }) => {
+    const { createHash } = await import('node:crypto')
+    const { rm } = await import('node:fs/promises')
+    const { join } = await import('node:path')
+    const { createFilesystemProvider } = await import('../src/providers/filesystem.js')
+    const { tempDir } = await import('./_helpers/temp.js')
+    const siteDir = tempDir('admin-save-history-' + Date.now())
+    onTestFinished(() => rm(siteDir, { recursive: true, force: true }))
+    const local = createFilesystemProvider(join(siteDir, 'local'))
+    const secondary = createFilesystemProvider(join(siteDir, 'secondary'))
+    const targetConfigs = {
+      local: { storage: local, editable: true, publicStorage: false, environment: 'local' as const },
+      secondary: { storage: secondary, editable: true, publicStorage: false },
     }
-    for (const label of ['local', 'secondary'] as const) {
-      await histories[label].recordRevision({ operation: 'save', items: new Map([[paths[label], label]]) })
+    const manifest: SiteManifest = { name: 'site', targets: targetConfigs }
+    const app = createAdminApp({
+      source: createSourceContext({
+        storage: local,
+        siteDir: '',
+        projectSiteDir: siteDir,
+        manifest,
+        targetName: 'local',
+      }),
+      siteDir,
+      templatesDir: starterTemplatesDir,
+      targets: new Map([
+        ['local', local],
+        ['secondary', secondary],
+      ]),
+      targetConfigs,
+      disableCacheStatsLogger: true,
+    })
+    // Seed an old snapshot with the platform's native path. The next
+    // write uses one portable history key rather than keeping both.
+    const path = join('pages', 'home', 'page.json')
+    const historyPath = 'pages/home/page.json'
+    const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+    const targets = { local, secondary }
+    for (const [label, storage] of Object.entries(targets)) {
+      const before = JSON.stringify(page(label))
+      const retained = label + '-only.bin'
+      await storage.mkdir('pages/home')
+      await storage.writeFile(path, before)
+      await storage.writeFile(retained, label)
+      await createHistoryProvider({ storage }).recordRevision({
+        operation: 'save',
+        items: new Map([
+          [retained, label],
+          [path, before],
+        ]),
+      })
     }
-    const calls = [vi.spyOn(local, 'readBytes'), vi.spyOn(secondary, 'readBytes')]
-    for (const label of ['local', 'secondary'] as const) {
-      const name = `news-${label}`
-      const uri = label === 'local' ? '/api/v1/pages' : '/api/v1/pages?target=secondary'
-      const res = await app.request(uri, post({ name, template: 'page-default' }, alice))
 
-      expect(res.status, await res.clone().text()).toBeLessThan(300)
-      const history = histories[label]
-      const [saved, prior] = await history.listRevisions(2)
-      expect(saved).toMatchObject({ operation: 'save', items: [`pages/${name}/page.json`] })
-      const snapshot = (await history.readRevision(saved!.id)).snapshot
-      expect(Object.keys(snapshot).sort()).toEqual([paths[label], `pages/${name}/page.json`].sort())
-      expect(snapshot[paths[label]]).toBe((await history.readRevision(prior!.id)).snapshot[paths[label]])
+    const calls = Object.values(targets).flatMap(storage => [
+      vi.spyOn(storage, 'readBytes'),
+      vi.spyOn(storage, 'readFile'),
+      vi.spyOn(storage, 'readStream'),
+      vi.spyOn(storage, 'readDir'),
+    ])
+    for (const [label, storage] of Object.entries(targets)) {
+      const uri = '/api/v1/pages/home' + (label === 'local' ? '' : '?target=secondary')
+      const content = { title: 'Edited on ' + label }
+      const res = await app.request(uri, { ...post({ content }, {}), method: 'PUT' })
+      expect(res.status, await res.clone().text()).toBe(200)
+      const text = await storage.readFile(path)
+      expect(JSON.parse(text).content).toEqual(content)
+      const history = createHistoryProvider({ storage })
+      const revisions = await history.listRevisions()
+      expect(revisions).toHaveLength(2)
+      const [saved, prior] = revisions
+      expect(saved).toMatchObject({ operation: 'save', items: [historyPath] })
+      const retained = label + '-only.bin'
+      expect((await history.readRevision(prior!.id)).snapshot).toEqual({
+        [retained]: digest(label),
+        [path]: digest(JSON.stringify(page(label))),
+      })
+      expect((await history.readRevision(saved!.id)).snapshot).toEqual({
+        [retained]: digest(label),
+        [historyPath]: digest(text),
+      })
     }
-    for (const read of calls) {
-      expect(read.mock.calls.filter(([path]) => path.includes('/history/objects/'))).toHaveLength(0)
+    for (const call of calls) {
+      expect(call.mock.calls.filter(([key]) => /[/\\]history[/\\]objects(?:[/\\]|$)/.test(key))).toHaveLength(0)
     }
   })
+})
+
+it('keeps the original page after the first Admin save and Undo on the native filesystem', async ({
+  onTestFinished,
+}) => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createFilesystemProvider } = await import('../src/providers/filesystem.js')
+  const dir = await mkdtemp(join(tmpdir(), 'gazetta-admin-history-undo-'))
+  onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  const storage = createFilesystemProvider(dir)
+  const targets = new Map([['local', storage]])
+  const targetConfigs = { local: { storage, editable: true, publicStorage: false } }
+  const manifest: SiteManifest = { name: 'Undo history test', targets: targetConfigs }
+  const app = createAdminApp({
+    source: createSourceContext({ storage, siteDir: '', projectSiteDir: dir, manifest, targetName: 'local' }),
+    siteDir: dir,
+    templatesDir: starterTemplatesDir,
+    targets,
+    targetConfigs,
+    disableCacheStatsLogger: true,
+  })
+  const path = 'pages/home/page.json'
+  const before = JSON.stringify({ ...page('Before'), content: { title: 'Before café' } }) + '\n'
+  await storage.mkdir('pages/home')
+  await storage.writeFile(path, before)
+  const history = createHistoryProvider({ storage })
+  expect(await history.listRevisions()).toHaveLength(0)
+
+  const saved = await app.request('/api/v1/pages/home', {
+    ...post({ content: { title: 'After' } }, {}),
+    method: 'PUT',
+  })
+  expect(saved.status, await saved.clone().text()).toBe(200)
+  expect(JSON.parse(await storage.readFile(path)).content.title).toBe('After')
+  const [edit, baseline] = await history.listRevisions(2)
+  expect(baseline?.message).toBe('Initial baseline')
+  expect(Object.keys((await history.readRevision(edit!.id)).snapshot)).toEqual([path])
+
+  const undo = await app.request('/api/v1/history/undo?target=local', { method: 'POST' })
+  expect(undo.status, await undo.clone().text()).toBe(200)
+  expect(await undo.json()).toMatchObject({ restoredFrom: baseline!.id })
+  expect(await storage.readFile(path)).toBe(before)
+  const reloaded = await app.request('/api/v1/pages/home')
+  expect(reloaded.status, await reloaded.clone().text()).toBe(200)
 })

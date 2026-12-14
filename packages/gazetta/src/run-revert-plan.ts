@@ -12,8 +12,8 @@ export interface PlanRevision {
   readonly id: string
   /** Paths the revision wrote (`Revision.items`). */
   readonly items: readonly string[]
-  /** `path → content hash`; required for the run's revisions and the ones just before them. */
-  readonly snapshot?: Readonly<Record<string, string>>
+  /** Path to hash, or null for conflicting legacy aliases; no entry for an absent path. */
+  readonly snapshot?: Readonly<Record<string, string | null>>
   /** Paths the revision created (`Revision.created`). */
   readonly created?: readonly string[]
 }
@@ -44,8 +44,10 @@ export interface PlannedItem {
    * snapshot).
    */
   readonly before: string | null | undefined
-  /** The version the run left: a content hash, or null when the run deleted it. */
-  readonly after: string | null
+  /** The version the run left: a hash, null for a deletion, or undefined for a conflict. */
+  readonly after: string | null | undefined
+  /** Old aliases disagree about the before or after version; even force cannot pick one. */
+  readonly historyConflict?: true
   /** The current version: a content hash, or null when the item is gone. */
   readonly current: string | null
   /** The run created the item: it didn't exist before the run. */
@@ -112,8 +114,11 @@ export function planRevert(input: PlanInput): PlannedItem[] {
     // revision's own record of creating it is.
     const previous = first > 0 ? input.revisions[first - 1]!.snapshot : undefined
     const createdByRun = input.revisions[first]!.created?.includes(path) === true
-    const before = createdByRun ? null : previous?.[path]
-    const after = input.revisions[last]!.snapshot?.[path] ?? null
+    const priorHash = previous?.[path]
+    const finalHash = input.revisions[last]!.snapshot?.[path]
+    const historyConflict = priorHash === null || finalHash === null
+    const before = priorHash === null ? undefined : createdByRun ? null : priorHash
+    const after = finalHash === null ? undefined : (finalHash ?? null)
     const current = input.current.get(path) ?? null
     plan.push({
       item,
@@ -121,6 +126,7 @@ export function planRevert(input: PlanInput): PlannedItem[] {
       ...parsed,
       before,
       after,
+      ...(historyConflict ? { historyConflict: true } : {}),
       current,
       created: before === null,
       changed: current !== after,

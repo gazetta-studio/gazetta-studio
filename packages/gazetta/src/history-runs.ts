@@ -6,11 +6,12 @@
  *   {history}/runs/{runId}/items/{encoded item}     one per item the run touched
  *   {history}/runs/{runId}/revisions/{revisionId}   one per revision the run wrote
  *
- * Items are encoded as the other sidecars encode them: `pages.home`,
+ * Logical item names match the other sidecars: `pages.home`,
  * `fragments.header`, `assets.hero`, with `:<locale>` for a language
  * version (`pages.home:fr`). Paths that aren't an item's manifest
  * (asset bytes, `site.config.ts`) aren't indexed; the run's revisions,
- * which list every path they wrote, cover them.
+ * which list every path they wrote, cover them. Localized names are
+ * escaped again for disk because a colon isn't a Windows filename.
  *
  * Nothing rebuilds this index from history: it is written with each
  * revision, and drift is a bug, not something a reindex should paper
@@ -39,6 +40,22 @@ export function runItemName(path: string): string | null {
   const [kind, name, selector] = item ? [item[1], item[2], item[3]] : ['assets', asset![1], asset![2]]
   if (name!.includes('.')) return null
   return `${kind}.${encodeRefName(name!)}${selector ? `:${selector}` : ''}`
+}
+
+// Tracked legacy files always start with their kind, e.g. "pages.".
+// A leading "~" cannot be produced by runItemName, whatever the slug.
+const LOCALIZED_ITEM_PREFIX = '~'
+
+function itemFilename(item: string): string {
+  // Keep Unicode in its original form so ordinary localized slugs do
+  // not expand beyond the filesystem's per-component byte limit.
+  return item.includes(':') ? LOCALIZED_ITEM_PREFIX + item.replaceAll('%', '%25').replaceAll(':', '%3A') : item
+}
+
+function itemFromFilename(name: string): string {
+  if (!name.startsWith(LOCALIZED_ITEM_PREFIX)) return name
+  const item = name.slice(LOCALIZED_ITEM_PREFIX.length).replace(/%(25|3A)/g, (_, code) => (code === '25' ? '%' : ':'))
+  return /^(pages|fragments|assets)\./.test(item) && item.includes(':') && itemFilename(item) === name ? item : name
 }
 
 export interface RunIndex {
@@ -76,11 +93,11 @@ export function createRunIndex(storage: StorageProvider, historyRoot: string): R
     async record(runId, revisionId, paths) {
       const run = runPath(runId)
       const items = new Set(paths.map(runItemName).filter((n): n is string => n !== null))
-      for (const item of items) await touch(`${run}/items`, item)
+      for (const item of items) await touch(`${run}/items`, itemFilename(item))
       await touch(`${run}/revisions`, revisionId)
     },
     async listItems(runId) {
-      return (await names(`${runPath(runId)}/items`)).sort()
+      return [...new Set((await names(`${runPath(runId)}/items`)).map(itemFromFilename))].sort()
     },
     async listRevisions(runId) {
       return names(`${runPath(runId)}/revisions`)

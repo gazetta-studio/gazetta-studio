@@ -91,7 +91,7 @@ export function runRoutes(
           ...(p.locale ? { locale: p.locale } : {}),
           created: p.created,
           changed: p.changed,
-          restorable: p.before !== undefined,
+          restorable: p.before !== undefined && !p.historyConflict,
         })),
       },
       200,

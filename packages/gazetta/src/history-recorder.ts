@@ -13,6 +13,7 @@
 
 import { currentOrigin, originFields } from './request-origin.js'
 import { tryRecordFromSnapshot } from './history-provider.js'
+import { historyPath } from './history-paths.js'
 import { join } from 'node:path'
 import type { StorageProvider } from './types.js'
 import type { BlobContent, HistoryProvider, RevisionInput, RevisionOperation } from './history.js'
@@ -113,22 +114,72 @@ export async function recordWrite(opts: RecordWriteOptions) {
   }
 
   if (previous && opts.operation !== 'rollback') {
-    const recorded = tryRecordFromSnapshot(history, () => ({ ...revisionMetadata(opts), previous, items: opts.items }))
+    const recorded = tryRecordFromSnapshot(history, () => {
+      const items = canonicalWrites(opts)
+      const aliases = overwrittenAliases(opts.contentRoot, Object.keys(previous), items)
+      if (aliases.length === 0) return { ...revisionMetadata(opts, items), previous, items }
+      const carried = { ...previous }
+      for (const alias of aliases) delete carried[alias]
+      return { ...revisionMetadata(opts, items), previous: carried, items }
+    })
     if (recorded) return recorded
   }
 
   const items = previous
     ? await materializeSnapshot(history, previous)
     : await scanContentTree(opts.contentRoot, scanLocations, scanRootFiles)
-  for (const it of opts.items) {
+  const writes = canonicalWrites(opts)
+  for (const alias of overwrittenAliases(opts.contentRoot, items.keys(), writes)) items.delete(alias)
+  for (const it of writes) {
     if (it.content === null) items.delete(it.path)
     else items.set(it.path, it.content)
   }
 
-  return history.recordRevision({ ...revisionMetadata(opts), items })
+  return history.recordRevision({ ...revisionMetadata(opts, writes), items })
 }
 
-function revisionMetadata(opts: RecordWriteOptions): Omit<RevisionInput, 'items'> {
+function canonicalWrites(opts: RecordWriteOptions): WrittenItem[] {
+  return opts.items.map(item => {
+    const original = item.path
+    const path = historyPath(opts.contentRoot, original)
+    if (path === original) return item
+    // Forward the public fields rather than spreading the object: a
+    // caller can supply getters or other non-enumerable properties.
+    return {
+      path,
+      get content() {
+        return item.content
+      },
+      get created() {
+        return item.created
+      },
+    }
+  })
+}
+
+/**
+ * An explicit write or deletion decides the new state for this path, so
+ * older aliases it supersedes may be removed. Leave unrelated legacy
+ * entries alone: two old aliases may disagree and neither hash is known
+ * to be the right one.
+ */
+function overwrittenAliases(
+  root: ContentRoot,
+  previousPaths: Iterable<string>,
+  items: readonly WrittenItem[],
+): string[] {
+  const overwritten = new Set(items.map(it => it.path))
+  if (!overwritten.size) return []
+  const aliases: string[] = []
+  for (const path of previousPaths) {
+    if (path.includes('\\') && overwritten.has(path.replaceAll('\\', '/')) && historyPath(root, path) !== path) {
+      aliases.push(path)
+    }
+  }
+  return aliases
+}
+
+function revisionMetadata(opts: RecordWriteOptions, writes: readonly WrittenItem[]): Omit<RevisionInput, 'items'> {
   // Read this after materializing bytes on the fallback path, where
   // custom providers can update the request origin while reading.
   const origin = currentOrigin()
@@ -139,8 +190,8 @@ function revisionMetadata(opts: RecordWriteOptions): Omit<RevisionInput, 'items'
     source: opts.source,
     message: opts.message,
     restoredFrom: opts.restoredFrom,
-    changed: opts.items.map(it => it.path),
-    created: opts.items.filter(it => it.created).map(it => it.path),
+    changed: writes.map(it => it.path),
+    created: writes.filter(it => it.created).map(it => it.path),
   }
 }
 
@@ -204,11 +255,11 @@ async function scanContentTree(
   for (const rel of scanRootFiles) {
     const abs = root.path(rel)
     if (await storage.exists(abs)) {
-      items.set(rel, await storage.readFile(abs))
+      items.set(historyPath(root, rel), await storage.readFile(abs))
     }
   }
   for (const loc of scanLocations) {
-    await scanManifestsInto(storage, root.path(loc.dir), loc.dir, loc.manifest, items)
+    await scanManifestsInto(storage, root.path(loc.dir), historyPath(root, loc.dir), loc.manifest, items)
   }
 
   return items

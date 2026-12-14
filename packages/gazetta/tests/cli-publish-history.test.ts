@@ -58,46 +58,94 @@ describe('gazetta publish - history recording (#1079)', { timeout: 180000 }, () 
     await rm(projectDir, { recursive: true, force: true })
   })
 
-  it('reuses existing staging history blobs without reading or listing them by default', async () => {
-    const configPath = resolve(projectDir, 'sites/main/site.config.ts')
-    const logPath = resolve(projectDir, 'history-object-io.log')
-    const original = await readFile(configPath, 'utf8')
-    const storageLine = "storage: filesystemStorage({ path: './dist/staging' }),"
-    const observedStorage = `storage: {
-        ...observedStaging,
-        async readBytes(path: string) {
-          if (path.includes('/history/objects/')) appendFileSync(${JSON.stringify(logPath)}, path + String.fromCharCode(10))
-          return observedStaging.readBytes(path)
-        },
-        async readDir(path: string) {
-          if (path.includes('/history/objects')) appendFileSync(${JSON.stringify(logPath)}, path + String.fromCharCode(10))
-          return observedStaging.readDir(path)
-        },
-      },`
-    expect(original).toContain(storageLine)
-    const traced =
-      "import { appendFileSync } from 'node:fs'\n" +
-      original
-        .replace(
-          'export default defineSite(',
-          "const observedStaging = filesystemStorage({ path: './dist/staging' })\nexport default defineSite(",
-        )
-        .replace(storageLine, observedStorage)
+  it('reuses existing staging history blobs without reading or listing them by default (#1657)', async () => {
+    const { execFile } = await import('node:child_process')
+    const { mkdir } = await import('node:fs/promises')
+    const { promisify } = await import('node:util')
     const { createHistoryProvider } = await import('../src/history-provider.js')
     const { createFilesystemProvider } = await import('../src/providers/filesystem.js')
-    const history = createHistoryProvider({
-      storage: createFilesystemProvider(resolve(projectDir, 'sites/main/dist/staging')),
-    })
+    const run = promisify(execFile)
+    const cli = (command: string, ...args: string[]) =>
+      run(process.execPath, ['--import', 'tsx', cliPath, command, 'staging', 'sites/history', ...args], {
+        cwd: projectDir,
+        env: { ...process.env, CI: 'true' },
+        windowsHide: true,
+      })
+
+    // One page using the starter templates, with independent source and staging roots.
+    const site = resolve(projectDir, 'sites/history')
+    const path = 'pages/home/page.json'
+    const source = resolve(site, 'targets/local', path)
+    const staging = resolve(site, 'dist/staging')
+    const target = resolve(staging, path)
+    await mkdir(dirname(source), { recursive: true })
+    await mkdir(staging, { recursive: true })
+    const logPath = resolve(projectDir, 'history-object-io.log')
+    await writeFile(
+      resolve(site, 'site.config.ts'),
+      String.raw`import { appendFileSync } from 'node:fs'
+import { defineSite, filesystemStorage } from 'gazetta'
+
+const staging = filesystemStorage({ path: './dist/staging' })
+function trace(path: string) {
+  if (/[/\\]history[/\\]objects(?:[/\\]|$)/.test(path)) appendFileSync(${JSON.stringify(logPath)}, path + '\n')
+}
+export default defineSite({
+  name: 'History',
+  targets: {
+    local: { storage: filesystemStorage({ path: './targets/local' }), publicStorage: false },
+    staging: {
+      storage: {
+        ...staging,
+        readBytes(path) { trace(path); return staging.readBytes(path) },
+        readFile(path) { trace(path); return staging.readFile(path) },
+        readStream(path, range) { trace(path); return staging.readStream(path, range) },
+        readDir(path) { trace(path); return staging.readDir(path) },
+      },
+      publicStorage: false,
+      environment: 'staging',
+    },
+  },
+})
+`,
+    )
+
+    const history = createHistoryProvider({ storage: createFilesystemProvider(staging) })
+    await writeFile(resolve(staging, 'asset.bin'), 'retained')
     const initial = await history.recordRevision({ operation: 'save', items: new Map([['asset.bin', 'retained']]) })
-    const prior = (await history.readRevision(initial.id)).snapshot['asset.bin']
-    await writeFile(configPath, traced)
+    const retained = (await history.readRevision(initial.id)).snapshot['asset.bin']
+    const page = (title: string) => JSON.stringify({ template: 'page-default', content: { title }, components: [] })
+    const before = page('Before')
+    const after = page('After')
     await writeFile(logPath, '')
-    const res = await runCli(projectDir, ['publish', 'staging', 'sites/main', '--force'])
-    expect(res.code, res.output).toBe(0)
+    await writeFile(source, before)
+    await cli('publish', '--force')
+    expect(await readFile(target, 'utf8')).toBe(before)
+    await writeFile(source, after)
+    await cli('publish', '--force')
+    expect(await readFile(target, 'utf8')).toBe(after)
     expect(await readFile(logPath, 'utf8')).toBe('')
-    const [last] = await history.listRevisions(1)
-    expect(last?.operation).toBe('publish')
-    expect((await history.readRevision(last!.id)).snapshot['asset.bin']).toBe(prior)
+
+    const [latest, previous] = await history.listRevisions(2)
+    expect(latest?.operation).toBe('publish')
+    expect(previous?.operation).toBe('publish')
+    const { snapshot } = await history.readRevision(latest!.id)
+    expect(snapshot['asset.bin']).toBe(retained)
+    expect(new TextDecoder().decode(await history.readBlob(snapshot[path]!))).toBe(after)
+    const { stdout } = await cli('history')
+    expect(stdout).toContain(latest!.id)
+    expect(stdout).toContain('publish')
+
+    await cli('undo', '--yes')
+    expect(await readFile(target, 'utf8')).toBe(before)
+    expect(await readFile(resolve(staging, 'asset.bin'), 'utf8')).toBe('retained')
+    const [undo] = await history.listRevisions(1)
+    expect(undo?.operation).toBe('rollback')
+    const restored = await history.readRevision(undo!.id)
+    expect(restored.restoredFrom).toBe(previous!.id)
+    expect(restored.snapshot).toEqual((await history.readRevision(previous!.id)).snapshot)
+    // Undo needs the old bytes, so it also confirms the trace was active.
+    expect(await readFile(logPath, 'utf8')).toContain('/history/objects/')
   })
 
   it('writes manifests to the target, lists a publish revision, and undo restores the pre-publish manifest', async () => {

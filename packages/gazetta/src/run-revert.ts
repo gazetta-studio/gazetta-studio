@@ -13,8 +13,10 @@
  * fragment the run created doesn't keep that fragment in use.
  */
 import { createHash } from 'node:crypto'
+import type { ContentRoot } from './content-root.js'
 import { FragmentNotFoundError, prepareFragmentSave } from './fragments/save.js'
-import type { HistoryProvider } from './history.js'
+import type { HistoryProvider, RevisionManifest } from './history.js'
+import { historyPath, historySnapshotPaths } from './history-paths.js'
 import { PageNotFoundError, preparePageSave } from './pages/save.js'
 import { planRevert, revisionsToRead, type PlannedItem, type PlanRevision } from './run-revert-plan.js'
 import {
@@ -43,14 +45,28 @@ export async function loadRunPlan(source: SaveSourceWiring, runId: string): Prom
   const revisions: PlanRevision[] = await Promise.all(
     order.map(async id => {
       if (!toRead.has(id)) return { id, items: [] }
-      const manifest = await history.readRevision(id)
-      return { id, items: manifest.items, snapshot: manifest.snapshot, created: manifest.created }
+      return toPlanRevision(source.contentRoot, id, await history.readRevision(id))
     }),
   )
   const paths = new Set(revisions.filter(r => runRevisions.has(r.id)).flatMap(r => r.items))
   const current = new Map<string, string | null>()
   for (const path of paths) current.set(path, await currentHash(source, path))
   return planRevert({ revisions, runRevisions, items, current })
+}
+
+function toPlanRevision(root: ContentRoot, id: string, manifest: RevisionManifest): PlanRevision {
+  const raw = manifest.snapshot
+  const items = manifest.items.map(path => historyPath(root, path))
+  const created = manifest.created?.map(path => historyPath(root, path))
+  const plan = { id, items, created }
+  if (
+    !raw ||
+    (!items.some((path, i) => path !== manifest.items[i]) && !Object.keys(raw).some(path => path.includes('\\')))
+  ) {
+    return { ...plan, snapshot: raw }
+  }
+  const snapshot = historySnapshotPaths(root, manifest, { requireAliasWrite: true })
+  return { ...plan, snapshot: Object.fromEntries(snapshot) }
 }
 
 /** The content hash history would give the file now; null when it's gone. */
@@ -132,6 +148,12 @@ export async function revertRun(input: RevertRunInput): Promise<RevertedItem[]> 
 function decide(item: PlannedItem, forced: ReadonlySet<string>): RevertOutcome | null {
   if (item.kind === 'asset') {
     return { status: 'skipped-failed', reason: "Assets aren't reverted yet; change it in the asset library" }
+  }
+  if (item.historyConflict) {
+    return {
+      status: 'skipped-failed',
+      reason: 'Legacy history paths leave its version before or after the run unknown',
+    }
   }
   if (item.before === undefined) {
     return { status: 'skipped-failed', reason: 'Its version before the run is no longer in history' }

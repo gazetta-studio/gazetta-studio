@@ -24,6 +24,7 @@
 
 import { currentOrigin, originFields } from './request-origin.js'
 import type { ContentRoot } from './content-root.js'
+import { historyPath, historySnapshotPaths } from './history-paths.js'
 import type { HistoryProvider, Revision, RevisionManifest, RevisionOperation } from './history.js'
 import type { SiteManifest } from './types.js'
 
@@ -58,19 +59,42 @@ export interface RestoreRevisionOptions {
 export async function restoreRevision(opts: RestoreRevisionOptions): Promise<Revision> {
   const { history, contentRoot, revisionId } = opts
   const target = await history.readRevision(revisionId)
+  const wanted = new Map<string, string>()
+  for (const [path, hash] of historySnapshotPaths(contentRoot, target)) {
+    if (hash === null) throw new Error(`Conflicting history paths for ${path} in revision ${revisionId}`)
+    wanted.set(path, hash)
+  }
   // Current state = the most recent revision's snapshot. If none
   // exists yet we're restoring onto an empty tree — nothing to delete
   // and no "unchanged" entries to skip.
-  const currentSnapshot = await loadHeadSnapshot(history)
+  const head = await loadHeadRevision(history)
+  const rawHead = head ? head.snapshot : {}
+  const currentSnapshot = head ? historySnapshotPaths(contentRoot, head) : new Map<string, string | null>()
 
-  const toDelete = Object.keys(currentSnapshot).filter(p => !(p in target.snapshot))
+  // A publish records its intended removals before attempting them.
+  // Preserve the old cleanup for paths that may still exist on disk,
+  // without deleting an alias of any path the target wants to keep.
+  const toDelete = [...new Set(Object.keys(rawHead).map(path => historyPath(contentRoot, path)))].filter(
+    path => !wanted.has(path),
+  )
   // Only write items whose blob hash differs from what's currently on
   // disk (per head snapshot). Without this, restoring typically rewrites
   // every item in the snapshot — an undo of a single-page edit would
   // touch every page + fragment manifest, triggering a storm of file-
   // watch events and SSE reloads in the dev server. Equal hashes →
-  // same content → skip the write.
-  const toWrite = Object.entries(target.snapshot).filter(([path, hash]) => currentSnapshot[path] !== hash)
+  // same content → skip the write. When legacy aliases disagree about
+  // the current hash, write the requested bytes rather than guessing.
+  // Equal normalized hashes can still come from differently spelled
+  // legacy paths. Preserve the writes the old spelling comparison would
+  // do: a carried alias in the head can match the hash even if the actual
+  // file is missing. Only write the one effective desired path.
+  const aliasWrites = new Set<string>()
+  for (const [original, hash] of Object.entries(target.snapshot)) {
+    if (rawHead[original] === hash) continue
+    const path = historyPath(contentRoot, original)
+    if (wanted.get(path) === hash && currentSnapshot.get(path) === hash) aliasWrites.add(path)
+  }
+  const toWrite = [...wanted].filter(([path, hash]) => currentSnapshot.get(path) !== hash || aliasWrites.has(path))
 
   // Delete first: rolling back a "delete" in the old revision means the
   // item came back; rolling back an "add" means the item goes away.
@@ -87,7 +111,8 @@ export async function restoreRevision(opts: RestoreRevisionOptions): Promise<Rev
   for (const [path, hash] of toWrite) {
     const bytes = await history.readBlob(hash)
     const abs = contentRoot.path(path)
-    const parent = abs.substring(0, abs.lastIndexOf('/'))
+    const lastSlash = path.lastIndexOf('/')
+    const parent = lastSlash > 0 ? contentRoot.path(path.slice(0, lastSlash)) : contentRoot.rootPath
     if (parent) await contentRoot.storage.mkdir(parent)
     // Restore via writeBytes — uniform bytes-in for both text and
     // binary content. Text blobs are UTF-8-encoded bytes
@@ -119,7 +144,7 @@ export async function restoreRevision(opts: RestoreRevisionOptions): Promise<Rev
 
   // Record a new forward revision capturing the restored state. Uses
   // the same snapshot we just wrote — no need to re-read from disk.
-  return recordFromSnapshot(history, target, {
+  return recordFromSnapshot(history, wanted, {
     operation: 'rollback',
     restoredFrom: revisionId,
     author: opts.author,
@@ -139,7 +164,7 @@ export async function restoreRevision(opts: RestoreRevisionOptions): Promise<Rev
  */
 async function recordFromSnapshot(
   history: HistoryProvider,
-  target: RevisionManifest,
+  targetSnapshot: ReadonlyMap<string, string>,
   meta: {
     operation: RevisionOperation
     restoredFrom?: string
@@ -149,7 +174,7 @@ async function recordFromSnapshot(
   },
 ): Promise<Revision> {
   const items = new Map<string, Uint8Array>()
-  for (const [path, hash] of Object.entries(target.snapshot)) {
+  for (const [path, hash] of targetSnapshot) {
     items.set(path, await history.readBlob(hash))
   }
   // Where the restore came from, as recordWrite does (Q47).
@@ -165,14 +190,8 @@ async function recordFromSnapshot(
   })
 }
 
-/**
- * Head revision's snapshot, or `{}` if there are no revisions yet.
- * Used by restore to figure out what's currently on-disk and needs
- * deleting when the restored revision doesn't include it.
- */
-async function loadHeadSnapshot(history: HistoryProvider): Promise<Record<string, string>> {
+// The head's original item spellings are needed to detect legacy deletes.
+async function loadHeadRevision(history: HistoryProvider): Promise<RevisionManifest | undefined> {
   const [head] = await history.listRevisions(1)
-  if (!head) return {}
-  const m = await history.readRevision(head.id)
-  return m.snapshot
+  return head ? history.readRevision(head.id) : undefined
 }
