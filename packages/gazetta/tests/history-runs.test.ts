@@ -2,13 +2,24 @@
  * The per-run index (design-agent-access.md Q48) and retention that
  * counts a run as one entry (Q51).
  */
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { createContentRoot } from '../src/content-root.js'
 import { createHistoryProvider, groupIntoEntries } from '../src/history-provider.js'
+import { recordWrite } from '../src/history-recorder.js'
 import { createRunIndex, runItemName } from '../src/history-runs.js'
+import { isSafeItemName } from '../src/item-name.js'
+import { createFilesystemProvider } from '../src/providers/filesystem.js'
+import { runWithOrigin } from '../src/request-origin.js'
+import { loadRunPlan } from '../src/run-revert.js'
 import { removeSensitiveState } from '../src/state-remove.js'
+import { StorageConditionalFailedError } from '../src/storage-errors.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
 
 const ROOT = '.gazetta/history'
+const LONG_PAGE = 'pages/' + 'a'.repeat(117) + '/' + 'b'.repeat(117) + '/page.fr.json'
 
 describe('runItemName', () => {
   it.each([
@@ -88,6 +99,218 @@ describe('the run index', () => {
       await storage.rm(`${items}/${name}`)
     }
     expect(await index.listItems('r1')).toEqual(expected)
+  })
+
+  it('records a valid nested localized file whose escaped name exceeds the atomic write budget', async ({
+    onTestFinished,
+  }) => {
+    const dir = await mkdtemp(join(tmpdir(), 'gazetta-long-run-'))
+    onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const storage = createFilesystemProvider(dir)
+    const contentRoot = createContentRoot(storage)
+    const history = createHistoryProvider({ storage })
+    const name = ['a'.repeat(117), 'b'.repeat(117)].join('/')
+    expect(isSafeItemName(name)).toBe(true)
+    const path = 'pages/' + name + '/page.fr.json'
+    const item = runItemName(path)!
+    expect(Buffer.byteLength(item)).toBe(244)
+    expect(Buffer.byteLength('~' + item.replace(':', '%3A'))).toBe(247)
+
+    const itemsDir = ROOT + '/runs/real/items'
+    if (process.platform !== 'win32') {
+      // The legacy 244-byte basename fits the filesystem's atomic
+      // temporary name too. Its literal colon is only valid outside Windows.
+      await storage.mkdir(itemsDir)
+      await storage.writeFile(itemsDir + '/' + item, '')
+      expect(await history.runs!.listItems('real')).toEqual([item])
+    }
+
+    const original = '{"template":"page-default","content":{"title":"Avant"}}'
+    const edited = '{"template":"page-default","content":{"title":"Après"}}'
+    await history.recordRevision({ operation: 'save', items: new Map([[path, original]]) })
+    await storage.mkdir('pages/' + name)
+    await storage.writeFile(path, original)
+    const revision = await runWithOrigin({ channel: 'token', author: 'agent', runId: 'real' }, () =>
+      recordWrite({ history, contentRoot, operation: 'save', items: [{ path, content: edited }] }),
+    )
+    await storage.writeFile(path, edited)
+
+    expect((await storage.readDir(itemsDir)).map(entry => entry.name)).toContainEqual(
+      expect.stringMatching(/^~sha256-[0-9a-f]{64}$/),
+    )
+    expect(await history.runs!.listItems('real')).toEqual([item])
+    expect(await history.runs!.listRevisions('real')).toEqual([revision.id])
+    const source = {
+      storage,
+      contentRoot,
+      history,
+      manifest: { name: 'test' },
+      cache: { invalidatePrefix: async () => 0 },
+    }
+    expect(await loadRunPlan(source, 'real')).toMatchObject([{ item, path, name, locale: 'fr', changed: false }])
+  })
+
+  it('keeps an escaped name at the byte budget as an ordinary zero-byte entry', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    const path = 'pages/' + 'a'.repeat(115) + '/' + 'b'.repeat(116) + '/page.fr.json'
+    const item = runItemName(path)!
+    const escaped = '~' + item.replace(':', '%3A')
+    expect(Buffer.byteLength(escaped)).toBe(244)
+    await index.record('edge', 'rev-1-1-aaaaaaaa', [path])
+    const read = vi.spyOn(storage, 'readFile')
+    expect(await index.listItems('edge')).toEqual([item])
+    expect(read).not.toHaveBeenCalled()
+    expect(await storage.readFile(ROOT + '/runs/edge/items/' + escaped)).toBe('')
+  })
+
+  it('deduplicates long Unicode and percent selectors across raw, escaped and hash filenames', async () => {
+    const storage = memoryStorage()
+    const a = createRunIndex(storage, ROOT)
+    const b = createRunIndex(storage, ROOT)
+    const paths = [
+      'pages/' + '中文'.repeat(23) + '/' + '页面'.repeat(23) + '/page.fr.json',
+      'fragments/' + 'ref%'.repeat(42) + '/' + 'hero'.repeat(10) + '/fragment.ar.json',
+    ]
+    const dir = ROOT + '/runs/mixed/items'
+    const items = paths.map(path => runItemName(path)!)
+    const short = 'pages.home:fr'
+    await storage.mkdir(dir)
+    for (const item of items) {
+      const escaped = '~' + item.replaceAll('%', '%25').replaceAll(':', '%3A')
+      expect(Buffer.byteLength(escaped)).toBeGreaterThan(244)
+      // Object storage may have written both previous formats without
+      // any 255-byte filename restriction.
+      await storage.writeFile(dir + '/' + item, '')
+      await storage.writeFile(dir + '/' + escaped, '')
+    }
+
+    await Promise.all([
+      a.record('mixed', 'rev-1-1-aaaaaaaa', [...paths, 'pages/home/page.fr.json']),
+      b.record('mixed', 'rev-1-1-aaaaaaaa', paths),
+    ])
+    const hashed = (await storage.readDir(dir)).filter(entry => /^~sha256-[0-9a-f]{64}$/.test(entry.name))
+    expect(hashed).toHaveLength(2)
+    expect(await a.listItems('mixed')).toEqual([...items, short].sort())
+    expect(await b.listRevisions('mixed')).toEqual(['rev-1-1-aaaaaaaa'])
+    const read = vi.spyOn(storage, 'readFile')
+    for (const entry of (await storage.readDir(dir)).map(entry => entry.name)) {
+      if (!hashed.some(file => file.name === entry)) await storage.rm(dir + '/' + entry)
+    }
+    expect(await b.listItems('mixed')).toEqual([...items].sort())
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not return or overwrite a mismatched hash entry', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    const path = LONG_PAGE
+    const dir = ROOT + '/runs/conflict/items'
+    await index.record('conflict', 'rev-1-1-aaaaaaaa', [
+      path,
+      'pages/home/page.fr.json',
+      'pages/~sha256-example/page.json',
+    ])
+    const hash = (await storage.readDir(dir)).find(entry => /^~sha256-[0-9a-f]{64}$/.test(entry.name))!
+    const key = dir + '/' + hash.name
+    const mismatched = JSON.stringify('pages.someone-else:fr')
+    await storage.writeFile(key, mismatched)
+    await storage.writeFile(key + '.123.tmp', mismatched)
+    expect(await index.listItems('conflict')).toEqual(['pages.home:fr', 'pages.~sha256-example'])
+    await expect(index.record('conflict', 'rev-2-1-bbbbbbbb', [path])).rejects.toThrow(/conflicting run item/i)
+    expect(await storage.readFile(key)).toBe(mismatched)
+    expect(await index.listRevisions('conflict')).toEqual(['rev-1-1-aaaaaaaa'])
+  })
+
+  it('ignores a long entry whose run is evicted after it was listed', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    await index.record('retired', 'rev-1-1-aaaaaaaa', [LONG_PAGE])
+    const readDir = storage.readDir
+    vi.spyOn(storage, 'readDir').mockImplementation(async path => {
+      const entries = await readDir(path)
+      if (path === ROOT + '/runs/retired/items') await index.deleteRun('retired')
+      return entries
+    })
+
+    expect(await index.listItems('retired')).toEqual([])
+    expect(await index.listRuns()).toEqual([])
+  })
+
+  it.each(['present', 'failed probe', 'false probe but still listed'])(
+    'surfaces a body read failure unless absence is confirmed (%s)',
+    async probe => {
+      const storage = memoryStorage()
+      const index = createRunIndex(storage, ROOT)
+      await index.record('io', 'rev-1-1-aaaaaaaa', [LONG_PAGE])
+      const failure = new Error('body read failed')
+      vi.spyOn(storage, 'readFile').mockRejectedValueOnce(failure)
+      if (probe !== 'present') {
+        const exists = storage.exists
+        vi.spyOn(storage, 'exists').mockImplementation(path => {
+          if (path.includes('/~sha256-')) {
+            return probe === 'failed probe'
+              ? Promise.reject(new Error('existence check failed'))
+              : Promise.resolve(false)
+          }
+          return exists(path)
+        })
+      }
+      await expect(index.listItems('io')).rejects.toBe(failure)
+    },
+  )
+
+  it.each([false, true])(
+    'retries a vanished conditional entry at most once in a live run (repeated=%s)',
+    async repeat => {
+      const storage = memoryStorage()
+      const index = createRunIndex(storage, ROOT)
+      await index.record('active', 'rev-1-1-aaaaaaaa', ['pages/home/page.fr.json'])
+      const write = storage.writeFile
+      let acquisitions = 0
+      vi.spyOn(storage, 'writeFile').mockImplementation(async (path, contents, options) => {
+        if (options?.ifNoneMatch === '*' && (++acquisitions === 1 || repeat)) {
+          // Another writer acquired this entry, but it is gone before we
+          // can compare the body after losing the conditional write.
+          await write(path, contents, options)
+          await storage.rm(path)
+          throw new StorageConditionalFailedError(path)
+        }
+        return write(path, contents, options)
+      })
+
+      const next = index.record('active', 'rev-2-1-bbbbbbbb', [LONG_PAGE])
+      if (repeat) {
+        await expect(next).rejects.toThrow(/run item disappeared/i)
+        expect(await index.listRevisions('active')).toEqual(['rev-1-1-aaaaaaaa'])
+      } else {
+        await next
+        expect(await index.listItems('active')).toEqual([runItemName(LONG_PAGE), 'pages.home:fr'])
+        expect((await index.listRevisions('active')).sort()).toEqual(['rev-1-1-aaaaaaaa', 'rev-2-1-bbbbbbbb'])
+      }
+      expect(acquisitions).toBe(2)
+    },
+  )
+
+  it('does not deliberately recreate an evicted run after losing a conditional index write', async () => {
+    const storage = memoryStorage()
+    const index = createRunIndex(storage, ROOT)
+    await index.record('retired', 'rev-1-1-aaaaaaaa', ['pages/home/page.fr.json'])
+    const write = storage.writeFile
+    let acquisitions = 0
+    vi.spyOn(storage, 'writeFile').mockImplementation(async (path, contents, options) => {
+      await write(path, contents, options)
+      if (options?.ifNoneMatch === '*') {
+        acquisitions++
+        await index.deleteRun('retired')
+        throw new StorageConditionalFailedError(path)
+      }
+    })
+
+    await expect(index.record('retired', 'rev-2-1-bbbbbbbb', [LONG_PAGE])).rejects.toThrow(/run item disappeared/i)
+    expect(acquisitions).toBe(1)
+    expect(await index.listRuns()).toEqual([])
+    expect(await index.listRevisions('retired')).toEqual([])
   })
 
   it('deletes a run', async () => {
