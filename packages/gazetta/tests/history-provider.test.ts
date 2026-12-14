@@ -4,11 +4,11 @@
  * sharding) without touching disk.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { createHistoryProvider } from '../src/history-provider.js'
-import type { RevisionInput } from '../src/history.js'
+import { createHistoryProvider, tryRecordFromSnapshot } from '../src/history-provider.js'
+import type { BlobContent, RevisionInput } from '../src/history.js'
 import { type MemoryStorage, memoryStorage } from './_helpers/memory-storage.js'
 
-function input(items: Record<string, string>, overrides: Partial<RevisionInput> = {}): RevisionInput {
+function input(items: Record<string, BlobContent>, overrides: Partial<RevisionInput> = {}): RevisionInput {
   return {
     operation: 'save',
     items: new Map(Object.entries(items)),
@@ -60,6 +60,20 @@ describe('createHistoryProvider', () => {
       // Two unique contents → two blobs, not four.
       const blobs = [...storage.dump().keys()].filter(k => k.startsWith('.gazetta/history/objects/'))
       expect(blobs).toHaveLength(2)
+    })
+
+    it('rejects malformed carried hashes before probing or writing storage', async () => {
+      const h = createHistoryProvider({ storage })
+      const readDir = vi.spyOn(storage, 'readDir')
+      await expect(
+        tryRecordFromSnapshot(h, () => ({
+          operation: 'save',
+          previous: { old: 'not-a-hash' },
+          items: [{ path: 'new', content: 'new contents' }],
+        })),
+      ).rejects.toThrow(/invalid blob hash/)
+      expect(readDir).not.toHaveBeenCalled()
+      expect(storage.dump().size).toBe(0)
     })
 
     it('returns the recorded Revision metadata (without the snapshot)', async () => {

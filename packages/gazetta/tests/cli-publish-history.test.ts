@@ -18,7 +18,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawn } from 'node:child_process'
-import { cp, rm, readFile } from 'node:fs/promises'
+import { cp, rm, readFile, writeFile } from 'node:fs/promises'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempDir } from './_helpers/temp.js'
@@ -56,6 +56,48 @@ describe('gazetta publish - history recording (#1079)', { timeout: 180000 }, () 
 
   afterEach(async () => {
     await rm(projectDir, { recursive: true, force: true })
+  })
+
+  it('reuses existing staging history blobs without reading or listing them by default', async () => {
+    const configPath = resolve(projectDir, 'sites/main/site.config.ts')
+    const logPath = resolve(projectDir, 'history-object-io.log')
+    const original = await readFile(configPath, 'utf8')
+    const storageLine = "storage: filesystemStorage({ path: './dist/staging' }),"
+    const observedStorage = `storage: {
+        ...observedStaging,
+        async readBytes(path: string) {
+          if (path.includes('/history/objects/')) appendFileSync(${JSON.stringify(logPath)}, path + String.fromCharCode(10))
+          return observedStaging.readBytes(path)
+        },
+        async readDir(path: string) {
+          if (path.includes('/history/objects')) appendFileSync(${JSON.stringify(logPath)}, path + String.fromCharCode(10))
+          return observedStaging.readDir(path)
+        },
+      },`
+    expect(original).toContain(storageLine)
+    const traced =
+      "import { appendFileSync } from 'node:fs'\n" +
+      original
+        .replace(
+          'export default defineSite(',
+          "const observedStaging = filesystemStorage({ path: './dist/staging' })\nexport default defineSite(",
+        )
+        .replace(storageLine, observedStorage)
+    const { createHistoryProvider } = await import('../src/history-provider.js')
+    const { createFilesystemProvider } = await import('../src/providers/filesystem.js')
+    const history = createHistoryProvider({
+      storage: createFilesystemProvider(resolve(projectDir, 'sites/main/dist/staging')),
+    })
+    const initial = await history.recordRevision({ operation: 'save', items: new Map([['asset.bin', 'retained']]) })
+    const prior = (await history.readRevision(initial.id)).snapshot['asset.bin']
+    await writeFile(configPath, traced)
+    await writeFile(logPath, '')
+    const res = await runCli(projectDir, ['publish', 'staging', 'sites/main', '--force'])
+    expect(res.code, res.output).toBe(0)
+    expect(await readFile(logPath, 'utf8')).toBe('')
+    const [last] = await history.listRevisions(1)
+    expect(last?.operation).toBe('publish')
+    expect((await history.readRevision(last!.id)).snapshot['asset.bin']).toBe(prior)
   })
 
   it('writes manifests to the target, lists a publish revision, and undo restores the pre-publish manifest', async () => {

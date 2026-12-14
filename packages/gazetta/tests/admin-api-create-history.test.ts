@@ -27,15 +27,18 @@ const page = (title: string) => ({
 
 function setup() {
   const local = memoryStorage()
+  const secondary = memoryStorage()
   local.seed({ 'pages/home/page.json': JSON.stringify(page('Home')) })
+  secondary.seed({ 'pages/home/page.json': JSON.stringify(page('Secondary home')) })
   const targetConfigs = {
     local: {
       storage: local,
-      type: 'esi' as const,
+      type: 'dynamic' as const,
       environment: 'local' as const,
       editable: true,
       publicStorage: false,
     },
+    secondary: { storage: secondary, editable: true, publicStorage: false },
   }
   const manifest: SiteManifest = {
     name: 'site',
@@ -52,11 +55,14 @@ function setup() {
     source: createSourceContext({ storage: local, siteDir: '', projectSiteDir: '/p', manifest, targetName: 'local' }),
     siteDir: '/p',
     templatesDir: starterTemplatesDir,
-    targets: new Map<string, StorageProvider>([['local', local]]),
+    targets: new Map<string, StorageProvider>([
+      ['local', local],
+      ['secondary', secondary],
+    ]),
     targetConfigs,
     disableCacheStatsLogger: true,
   })
-  return { app, local }
+  return { app, local, secondary }
 }
 type App = ReturnType<typeof setup>['app']
 
@@ -137,5 +143,36 @@ describe('creating records history (#1734)', () => {
     const reverted = await app.request('/api/v1/runs/r1/revert', post({}, token))
     expect(await reverted.json()).toMatchObject({ items: [{ item: 'pages.news', status: 'archived' }] })
     expect(JSON.parse(await local.readFile('pages/news/page.json')).archived).toBe(true)
+  })
+})
+
+describe('admin save reuses history hashes (#1657)', () => {
+  it('avoids old blob reads and preserves separate histories for two default-configured targets', async () => {
+    const { app, local, secondary } = setup()
+    const paths = { local: 'local-only.bin', secondary: 'secondary-only.bin' }
+    const histories = {
+      local: createHistoryProvider({ storage: local }),
+      secondary: createHistoryProvider({ storage: secondary }),
+    }
+    for (const label of ['local', 'secondary'] as const) {
+      await histories[label].recordRevision({ operation: 'save', items: new Map([[paths[label], label]]) })
+    }
+    const calls = [vi.spyOn(local, 'readBytes'), vi.spyOn(secondary, 'readBytes')]
+    for (const label of ['local', 'secondary'] as const) {
+      const name = `news-${label}`
+      const uri = label === 'local' ? '/api/v1/pages' : '/api/v1/pages?target=secondary'
+      const res = await app.request(uri, post({ name, template: 'page-default' }, alice))
+
+      expect(res.status, await res.clone().text()).toBeLessThan(300)
+      const history = histories[label]
+      const [saved, prior] = await history.listRevisions(2)
+      expect(saved).toMatchObject({ operation: 'save', items: [`pages/${name}/page.json`] })
+      const snapshot = (await history.readRevision(saved!.id)).snapshot
+      expect(Object.keys(snapshot).sort()).toEqual([paths[label], `pages/${name}/page.json`].sort())
+      expect(snapshot[paths[label]]).toBe((await history.readRevision(prior!.id)).snapshot[paths[label]])
+    }
+    for (const read of calls) {
+      expect(read.mock.calls.filter(([path]) => path.includes('/history/objects/'))).toHaveLength(0)
+    }
   })
 })
