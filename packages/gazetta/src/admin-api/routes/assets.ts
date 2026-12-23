@@ -747,7 +747,13 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         contentRoot: source.contentRoot,
       })
       if (hooks && hookCtx) {
-        await dispatchAfterUpload(hooks, hookAsset, { asset: hookAsset, hash: result.manifest.hash ?? '' }, hookCtx)
+        const stored = storedUploadAsset(result.manifest)
+        await dispatchAfterUpload(
+          hooks,
+          stored,
+          { asset: stored, hash: result.manifest.hash, path: result.bytesPath },
+          hookCtx,
+        )
       }
       notifyScanner(name)
       return c.json(
@@ -938,7 +944,7 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
     // require ingestAsset to expose internal hook points; deferred
     // until concrete operator demand for analyzer-extracted EXIF
     // / dimensions in beforeUpload. Operators inspecting analyzer
-    // output today use afterUpload (sees the persisted manifest).
+    // output today use afterUpload (sees the stored manifest's fields).
     let uploadBytes: Uint8Array
     try {
       uploadBytes = new Uint8Array(await file.arrayBuffer())
@@ -1012,17 +1018,13 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
         contentRoot: source.contentRoot,
       })
       // afterUpload hooks per design-hooks.md "Asset lifecycle"
-      // step 5. Observational; failures logged. Sees the persisted
-      // hash + final manifest fields (via the asset shape).
+      // step 5. Observational; failures logged.
       if (hooks && hookCtx) {
+        const stored = storedUploadAsset(result.manifest)
         await dispatchAfterUpload(
           hooks,
-          {
-            ...initialAsset,
-            // Manifest's hash is the canonical post-ingest digest.
-            // initialAsset.size + name passed through unchanged.
-          },
-          { asset: initialAsset, hash: result.manifest.hash ?? '' },
+          stored,
+          { asset: stored, hash: result.manifest.hash, path: result.bytesPath },
           hookCtx,
         )
       }
@@ -1043,4 +1045,16 @@ export function assetRoutes(resolve: SourceContextResolver, opts: AssetRoutesOpt
   })
 
   return app
+}
+
+/** The stored manifest's fields as upload hooks see them; null fields are left out. */
+function storedUploadAsset(manifest: AssetManifest): UploadHookAsset {
+  return {
+    name: manifest.name,
+    mime: manifest.mime,
+    size: manifest.size,
+    ...(manifest.width !== null ? { width: manifest.width } : {}),
+    ...(manifest.height !== null ? { height: manifest.height } : {}),
+    ...(manifest.alt !== null ? { alt: manifest.alt } : {}),
+  }
 }
