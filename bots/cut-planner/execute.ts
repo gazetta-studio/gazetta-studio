@@ -43,7 +43,7 @@ import { featureBotHandoffMarker } from './markers.js'
 import { type CutSpec, type Mode, parsePlanOutput, type PlanOutput, touchesWorkflows } from './plan-output.js'
 import { type PlannerIssue, replaceSection } from './planner-issue.js'
 
-export interface IssueSnapshot {
+interface IssueSnapshot {
   title: string
   body: string
   labels: readonly string[]
