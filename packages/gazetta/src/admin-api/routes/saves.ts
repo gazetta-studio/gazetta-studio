@@ -13,7 +13,7 @@ import type { ValidatorRegistry } from '../../validation/registry.js'
 import type { ValidationScanner } from '../../validation/scanner.js'
 import { makeAuditFiringEmitter } from '../hook-audit-emitter.js'
 import type { AuditEnv } from '../middleware/audit.js'
-import { denyWithoutCapability } from '../middleware/capability.js'
+import { denyItemEdit, isTranslationSave } from '../middleware/item-edit.js'
 import { requireEditableTarget } from '../middleware/editable-target.js'
 import { apiApp, json, problems } from '../openapi.js'
 import { problem } from '../problem.js'
@@ -90,13 +90,15 @@ export function saveRoutes(
     const create = items.find(i => i.ifNoneMatch && typeof i.manifest.template !== 'string')
     if (create) return problem(c, 400, 'BAD_REQUEST', `Creating ${create.name} needs a template`)
 
-    // Each kind's own capability, as the single save asks (Q12).
-    for (const kind of new Set(items.map(i => i.kind))) {
-      const denied = await denyWithoutCapability(c, `edit:${kind}s`)
+    const source = await resolve(target)
+    // Each item's own capability, as the single save asks (Q12): a
+    // translation also passes with edit:locale-variants (#1395).
+    const checks = new Map(items.map(i => [`${i.kind}:${isTranslationSave(i.locale, source.manifest)}`, i] as const))
+    for (const item of checks.values()) {
+      const denied = await denyItemEdit(c, item.kind, item.locale, source.manifest)
       if (denied) return denied as never
     }
 
-    const source = await resolve(target)
     const site = await loadSiteFromSource(source, { templatesDir })
     const result = await bulkSave({
       items: items.map(i => ({

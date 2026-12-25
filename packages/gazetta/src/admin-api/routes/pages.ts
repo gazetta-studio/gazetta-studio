@@ -31,6 +31,7 @@ import { ARCHIVE_PROBLEMS, handleArchive, handlePurge, PAGE_HANDLE, PURGE_PROBLE
 import type { ValidatorRegistry } from '../../validation/registry.js'
 import { computeSaveEtag } from '../../save-etag.js'
 import { requireCapability } from '../middleware/capability.js'
+import { requireItemEdit } from '../middleware/item-edit.js'
 import { requireEditableTarget } from '../middleware/editable-target.js'
 import type { AuditEnv } from '../middleware/audit.js'
 import { buildHookContext, dispatchAfterLoad, type HookRegistry } from '../../hooks/index.js'
@@ -286,7 +287,7 @@ export function pageRoutes(
     method: 'put',
     path: '/pages/:name{.+}',
     summary: 'Save a page',
-    middleware: [requireCapability('edit:pages'), editableTarget] as const,
+    middleware: [requireItemEdit('page', resolve), editableTarget] as const,
     request: {
       params: ItemNameParamSchema,
       query: ItemLocaleQuerySchema,

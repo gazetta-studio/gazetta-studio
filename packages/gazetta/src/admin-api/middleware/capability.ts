@@ -171,10 +171,23 @@ export function requireCapability(capability: string) {
  */
 export function requireCapabilityOr(capability: string, alternative: string) {
   return createMiddleware<AuditEnv>(async (c, next) => {
-    const principal = c.get('principal')
-    if (!isAnonymous(principal) && capabilityGrants(principal.capabilities, alternative)) return next()
-    const denied = await denyWithoutCapability(c, capability)
+    const denied = await denyWithoutEither(c, capability, alternative)
     if (denied) return denied
     await next()
   })
+}
+
+/**
+ * `denyWithoutCapability` for a request that `alternative` also allows:
+ * null when the principal holds `alternative`, otherwise the check (and
+ * the 401/403 naming `capability`) that `denyWithoutCapability` runs.
+ */
+export async function denyWithoutEither(
+  c: Context<AuditEnv>,
+  capability: string,
+  alternative: string,
+): Promise<Response | null> {
+  const principal = c.get('principal')
+  if (!isAnonymous(principal) && capabilityGrants(principal.capabilities, alternative)) return null
+  return denyWithoutCapability(c, capability)
 }
