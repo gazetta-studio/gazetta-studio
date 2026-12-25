@@ -130,7 +130,7 @@ export async function executeDecision(
 }
 
 /** Plain language (rule 23): what was found, why it blocks, and the three ways to clear it. */
-export function unverifiedCloseDetail(cuts: readonly number[]): string {
+function unverifiedCloseDetail(cuts: readonly number[]): string {
   const list = cuts.map(n => `#${n}`).join(', ')
   return `${list} ${cuts.length === 1 ? 'is' : 'are'} closed as completed, but no merged PR that names ${cuts.length === 1 ? 'it' : 'them'} closed ${cuts.length === 1 ? 'it' : 'them'}, so there is no evidence the work landed. The next cut would build on it, so nothing more is filed until each one is resolved: if it landed, add its number (e.g. \`${`#${cuts[0]}`}\`) to the title of the PR that implemented it; if it didn't, reopen it; if it's no longer needed, close it as "not planned". Then remove \`needs-info\` from this issue.`
 }
