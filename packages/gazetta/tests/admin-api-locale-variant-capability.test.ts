@@ -7,9 +7,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { rm, cp } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import type { Hono } from 'hono'
+import { Hono } from 'hono'
 import { createFilesystemProvider } from '../src/providers/filesystem.js'
+import { createHistoryProvider } from '../src/history-provider.js'
 import { createAdminApp } from '../src/admin-api/index.js'
+import { requireItemEdit } from '../src/admin-api/middleware/item-edit.js'
+import type { Principal } from '../src/admin-api/middleware/principal.js'
+import type { SourceContext } from '../src/admin-api/source-context.js'
 import { createSourceContext } from '../src/admin-api/source-context.js'
 import { loadSiteConfig, siteConfigToManifest } from '../src/config/loader.js'
 import { tempDir } from './_helpers/temp.js'
@@ -43,7 +47,14 @@ beforeAll(async () => {
       roleMapping: { claim: 'groups', map: { translators: 'translator', editors: 'editor' }, defaultRole: null },
     },
   }
-  const source = createSourceContext({ storage, siteDir: '', projectSiteDir, manifest })
+  // History, so a run can be reverted.
+  const source = createSourceContext({
+    storage,
+    siteDir: '',
+    projectSiteDir,
+    manifest,
+    history: createHistoryProvider({ storage }),
+  })
   app = createAdminApp({
     source,
     siteDir: projectSiteDir,
@@ -144,5 +155,55 @@ describe('edit:locale-variants', () => {
       { kind: 'page', name: 'home', manifest: { content: en.content }, ifMatch: await etagOf('/api/v1/pages/home') },
     ])
     expect(refused.status).toBe(403)
+  })
+  it('lets a translator revert a run that saved a translation', async () => {
+    const fr = await get('translators', '/api/v1/pages/about?locale=fr')
+    const etag = (await app.request('/api/v1/pages/about?locale=fr', ...as('translators'))).headers.get('ETag') ?? ''
+    const saved = await app.request(
+      '/api/v1/saves',
+      ...as('translators', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Gazetta-Run': 'run-translator' },
+        body: JSON.stringify({
+          items: [
+            {
+              kind: 'page',
+              name: 'about',
+              locale: 'fr',
+              manifest: { content: fr.content, metadata: { title: 'Traduit' } },
+              ifMatch: etag,
+            },
+          ],
+        }),
+      }),
+    )
+    expect(saved.status).toBe(200)
+    const reverted = await app.request(
+      '/api/v1/runs/run-translator/revert',
+      ...as('translators', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Gazetta-Run': 'run-translator-revert' },
+        body: '{}',
+      }),
+    )
+    expect(reverted.status).toBe(200)
+  })
+
+  it('refuses without resolving the target when the caller has neither capability', async () => {
+    const viewer: Principal = { id: 'v', role: 'viewer', capabilities: ['read:*'] }
+    const bare = new Hono<{ Variables: { principal: Principal } }>()
+    bare.use(async (c, next) => {
+      c.set('principal', viewer)
+      await next()
+    })
+    let resolved = false
+    const resolveTarget = async (): Promise<SourceContext> => {
+      resolved = true
+      throw new Error('no such target')
+    }
+    bare.put('/pages/:name', requireItemEdit('page', resolveTarget), c => c.json({ ok: true }))
+    const res = await bare.request('/pages/home?locale=fr&target=nowhere', { method: 'PUT' })
+    expect(res.status).toBe(403)
+    expect(resolved).toBe(false)
   })
 })

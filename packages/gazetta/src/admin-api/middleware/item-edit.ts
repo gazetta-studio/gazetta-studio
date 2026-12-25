@@ -11,7 +11,9 @@ import { defaultLocaleFor, isValidLocale } from '../../locale.js'
 import type { SiteManifest } from '../../types.js'
 import type { SourceContextResolver } from '../source-context.js'
 import type { AuditEnv } from './audit.js'
+import { capabilityGrants } from '../../auth/index.js'
 import { denyWithoutCapability, denyWithoutEither } from './capability.js'
+import { isAnonymous } from './principal.js'
 
 export type EditableKind = 'page' | 'fragment'
 
@@ -38,9 +40,13 @@ export function denyItemEdit(
 export function requireItemEdit(kind: EditableKind, resolve: SourceContextResolver) {
   return createMiddleware<AuditEnv>(async (c, next) => {
     const locale = c.req.query('locale')
-    // Only a translation can pass without the kind's capability, so the
-    // target is resolved only then.
-    const site = isValidLocale(locale ?? '') ? (await resolve(c.req.query('target'))).manifest : undefined
+    // Only a translation by someone holding edit:locale-variants can pass
+    // without the kind's capability, so the target is resolved only then:
+    // anyone else gets the usual refusal, not a target error.
+    const principal = c.get('principal')
+    const mayTranslate = !isAnonymous(principal) && capabilityGrants(principal.capabilities, 'edit:locale-variants')
+    const site =
+      mayTranslate && isValidLocale(locale ?? '') ? (await resolve(c.req.query('target'))).manifest : undefined
     const denied = await denyItemEdit(c, kind, locale, site)
     if (denied) return denied
     await next()

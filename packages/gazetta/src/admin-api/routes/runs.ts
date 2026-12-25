@@ -15,6 +15,7 @@ import type { ValidationScanner } from '../../validation/scanner.js'
 import { makeAuditFiringEmitter } from '../hook-audit-emitter.js'
 import type { AuditEnv } from '../middleware/audit.js'
 import { denyWithoutCapability, requireCapability } from '../middleware/capability.js'
+import { denyItemEdit, type EditableKind, isTranslationSave } from '../middleware/item-edit.js'
 import { requireEditableTarget } from '../middleware/editable-target.js'
 import { apiApp, json, problems } from '../openapi.js'
 import { problem } from '../problem.js'
@@ -114,10 +115,14 @@ export function runRoutes(
       const plan = await loadRunPlan(source, runId)
       if (!plan) return problem(c, 404, 'NOT_FOUND', `No run "${runId}" in this target's history`)
 
-      // Editing rights for what it saves, as editing by hand would need (Q50).
-      const saved = plan.filter(p => !p.created && p.kind !== 'asset')
-      for (const kind of new Set(saved.map(p => p.kind))) {
-        const denied = await denyWithoutCapability(c, `edit:${kind}s`)
+      // Editing rights for what it saves, as editing by hand would need (Q50):
+      // a translation also passes with edit:locale-variants (#1395).
+      const saved = plan.filter(
+        (p): p is typeof p & { kind: EditableKind } => !p.created && (p.kind === 'page' || p.kind === 'fragment'),
+      )
+      const checks = new Map(saved.map(p => [`${p.kind}:${isTranslationSave(p.locale, source.manifest)}`, p] as const))
+      for (const item of checks.values()) {
+        const denied = await denyItemEdit(c, item.kind, item.locale, source.manifest)
         if (denied) return denied as never
       }
 
