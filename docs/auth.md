@@ -181,7 +181,7 @@ Editor explicitly does NOT have `publish:production`, `publish:approve`, `review
 | Domain | Capabilities |
 |---|---|
 | Read | `read:pages`, `read:fragments`, `read:assets`, `read:audit-log` |
-| Edit | `edit:pages`, `edit:fragments`, `edit:assets`, `edit:locale-variants` (accepted in roles, but not enforced yet: no route checks it, so on its own it allows no saves; [#2013](https://github.com/gazetta-studio/gazetta-studio/issues/2013)) |
+| Edit | `edit:pages`, `edit:fragments`, `edit:assets`, `edit:locale-variants` (saves translations: a page or fragment saved in a language other than the site's default) |
 | Delete | `delete:pages`, `delete:fragments`, `delete:assets` |
 | Archive | `archive:pages`, `archive:fragments` (held by anyone with the matching `delete:*`) |
 | Publish | `publish:non-production`, `publish:production`, `publish:request`, `publish:approve` |
@@ -265,7 +265,7 @@ API routes live under `/api/v1`, and `GET /api/version` lists the API versions t
 | `GET /api/v1/site`, `/api/v1/pages*`, `/api/v1/fragments*`, `/api/v1/templates*`, `/api/v1/fields`, `/api/v1/compare`, `/api/v1/history`, `/api/v1/targets`, `/api/v1/dependents` | `read:pages` (or scoped `read:fragments` / `read:assets`) |
 | `GET /api/v1/validation/issues`, and the dev server's `/__validation` stream | `read:pages` |
 | `GET` and `POST /preview/*` (outside `/api`) | `read:pages` |
-| `POST/PUT /api/v1/pages*`, `/api/v1/fragments*`; `POST /api/v1/saves` (per item) | `edit:pages` / `edit:fragments` |
+| `POST/PUT /api/v1/pages*`, `/api/v1/fragments*`; `POST /api/v1/saves` (per item) | `edit:pages` / `edit:fragments`; a save with `?locale=` (or an item's `locale`) naming a language other than the site's default, which creates or updates a translation, also passes with `edit:locale-variants` |
 | `POST /api/v1/pages/:name/unarchive`, `PATCH /api/v1/pages/:name/alias` (and the `/api/v1/fragments/...` equivalents) | `edit:pages` / `edit:fragments` |
 | `POST /api/v1/pages/:name/rename`, `/api/v1/fragments/:name/rename` | `edit:pages` / `edit:fragments`; with `keepAlias: false`, also `archive:pages` / `archive:fragments` |
 | `POST /api/v1/page-redirects`, `/api/v1/fragment-redirects` | `edit:pages` / `edit:fragments` |

@@ -31,6 +31,7 @@ import { ARCHIVE_PROBLEMS, FRAGMENT_HANDLE, handleArchive, handlePurge, PURGE_PR
 import type { ValidatorRegistry } from '../../validation/registry.js'
 import { computeSaveEtag } from '../../save-etag.js'
 import { requireCapability } from '../middleware/capability.js'
+import { requireItemEdit } from '../middleware/item-edit.js'
 import { requireEditableTarget } from '../middleware/editable-target.js'
 import type { AuditEnv } from '../middleware/audit.js'
 import { buildHookContext, dispatchAfterLoad, type HookRegistry } from '../../hooks/index.js'
@@ -242,7 +243,7 @@ export function fragmentRoutes(
     method: 'put',
     path: '/fragments/:name',
     summary: 'Save a fragment',
-    middleware: [requireCapability('edit:fragments'), editableTarget] as const,
+    middleware: [requireItemEdit('fragment', resolve), editableTarget] as const,
     request: {
       params: ItemNameParamSchema,
       query: ItemLocaleQuerySchema,
