@@ -48,7 +48,7 @@ const ALLOWED: Record<Mode, readonly PlanOutput['action'][]> = {
 export type PlanParse = { ok: true; value: PlanOutput } | { ok: false; reason: string }
 
 /** The LAST ```cut-plan fence across the assistant texts — the final answer wins over drafts. */
-export function extractPlanBlock(texts: readonly string[]): string | null {
+function extractPlanBlock(texts: readonly string[]): string | null {
   let last: string | null = null
   for (const t of texts) {
     for (const m of t.matchAll(/```cut-plan\s*\n([\s\S]*?)\n```/g)) last = m[1]
