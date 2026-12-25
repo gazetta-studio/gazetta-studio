@@ -280,7 +280,7 @@ API routes live under `/api/v1`, and `GET /api/version` lists the API versions t
 | `POST /api/v1/review/{page,fragment}/:name/{submit,withdraw}` | `review:submit` |
 | `POST /api/v1/review/{page,fragment}/:name/{approve,reject}` | `review:approve` |
 | `GET /api/v1/runs/:runId` | `read:pages` |
-| `POST /api/v1/runs/:runId/revert` | `read:pages`, then `edit:pages` / `edit:fragments` for the items it puts back; items the run created are archived only with `archive:pages` / `archive:fragments`, and listed as skipped otherwise. A token needs no elevation. |
+| `POST /api/v1/runs/:runId/revert` | `read:pages`, then `edit:pages` / `edit:fragments` for the items it puts back (a translation also passes with `edit:locale-variants`); items the run created are archived only with `archive:pages` / `archive:fragments`, and listed as skipped otherwise. A token needs no elevation. |
 | `POST /api/v1/publish/audit` (the pre-publish check) | `publish:non-production` or `publish:request` |
 | `POST /api/v1/publish`, `/api/v1/publish/stream`, `/api/v1/fetch` | `publish:non-production`; publishing to, or fetching into, a target whose `environment` is `production` also needs `publish:production`. For a target that requires publish approval, `POST /api/v1/publish` and `/api/v1/publish/stream` need `publish:request` instead, and create a request: a Gazetta token needs no elevation for it |
 | `GET /api/v1/system/cache/*` | `configure:site` |
