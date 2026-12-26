@@ -1,5 +1,5 @@
 /**
- * Verify the 5-state model + transitions per `design-offline.md`
+ * Verify the connection states + transitions per `design-offline.md`
  * Q2 lock. Tests use `manualMode: true` so the scheduler is dormant
  * and we can drive transitions via `tick()` synchronously — no real
  * timers, no real fetch.
@@ -70,7 +70,7 @@ describe('default heartbeat timeout (#2071)', () => {
   })
 })
 
-describe('useConnectionState — 5-state model', () => {
+describe('useConnectionState — connection states', () => {
   let heartbeatResult: boolean
 
   beforeEach(() => {
@@ -127,7 +127,7 @@ describe('useConnectionState — 5-state model', () => {
     expect(store.status).toBe('online')
   })
 
-  it('successful heartbeat from `offline` transitions through reconnecting → online', async () => {
+  it('successful heartbeat from `offline` returns to `online`', async () => {
     const store = useConnectionState()
     heartbeatResult = false
     await store.tick()
@@ -137,8 +137,6 @@ describe('useConnectionState — 5-state model', () => {
 
     heartbeatResult = true
     await store.tick()
-    // V1 has no save queue — reconnecting collapses to online in
-    // the same tick. When Cut 9 ships, this assertion changes.
     expect(store.status).toBe('online')
     expect(onlineManager.isOnline()).toBe(true)
   })
@@ -163,7 +161,48 @@ describe('useConnectionState — 5-state model', () => {
     expect(store.status).toBe('degraded')
     // Doesn't escalate to offline — only consecutive HEARTBEAT
     // failures do that. reportFailure is a kick, not a counter.
-    expect(store.consecutiveFailures).toBe(1)
+    expect(store.consecutiveFailures).toBe(0)
+  })
+
+  it('three failed checks after a failed request show offline', async () => {
+    const store = useConnectionState()
+    store.reportFailure()
+    heartbeatResult = false
+    await store.tick()
+    await store.tick()
+    expect(store.status).toBe('degraded')
+    await store.tick()
+    expect(store.status).toBe('offline')
+  })
+
+  it('reportSuccess() clears degraded and offline', async () => {
+    const store = useConnectionState()
+    store.reportFailure()
+    store.reportSuccess()
+    expect(store.status).toBe('online')
+
+    heartbeatResult = false
+    await store.tick()
+    await store.tick()
+    await store.tick()
+    expect(store.status).toBe('offline')
+    store.reportSuccess()
+    expect(store.status).toBe('online')
+    expect(store.consecutiveFailures).toBe(0)
+    expect(onlineManager.isOnline()).toBe(true)
+  })
+
+  it('a check still waiting when a request succeeds changes nothing when it fails', async () => {
+    const answers: ((ok: boolean) => void)[] = []
+    setActivePinia(createPinia())
+    configureConnectionState({ manualMode: true, heartbeatFn: () => new Promise(resolve => answers.push(resolve)) })
+    const store = useConnectionState()
+    store.reportFailure()
+    const stuck = store.tick()
+    store.reportSuccess()
+    answers[0](false)
+    await stuck
+    expect(store.status).toBe('online')
   })
 
   it('isAttention is true for any non-online state', async () => {
@@ -172,6 +211,7 @@ describe('useConnectionState — 5-state model', () => {
     store.reportFailure()
     expect(store.isAttention).toBe(true)
     heartbeatResult = false
+    await store.tick()
     await store.tick()
     await store.tick()
     expect(store.status).toBe('offline')

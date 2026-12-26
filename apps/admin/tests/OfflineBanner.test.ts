@@ -5,7 +5,7 @@
  *   - Hidden when state is `online` (absence is the state)
  *   - Renders persistent banner when state is `offline`
  *   - Renders subtle indicator when state is `degraded`
- *   - Renders subtle indicator when state is `reconnecting`
+ *   - A failed API request (network error) shows "Connection unstable"
  *   - "Check connection" button triggers connection probe
  *   - "Connection back" toast fires on offline → online transition
  *   - Plain language locked: no jargon ("STALE", "Disconnected", etc.)
@@ -16,6 +16,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import OfflineBanner from '../src/client/components/OfflineBanner.vue'
 import { configureConnectionState, useConnectionState } from '../src/client/stores/connectionState.js'
 import { useToastStore } from '../src/client/stores/toast.js'
+import { apiFetch, setConnectionReporter } from '../src/client/api/_request.js'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -70,6 +71,22 @@ describe('OfflineBanner — visibility per state', () => {
     expect(wrapper.text()).toContain('Connection unstable')
     // No Check connection button on degraded — author isn't blocked yet.
     expect(wrapper.find('[data-testid="offline-banner-check-connection"]').exists()).toBe(false)
+  })
+
+  it('a network error on an API request shows "Connection unstable"', async () => {
+    const connection = useConnectionState()
+    setConnectionReporter({ failure: () => connection.reportFailure(), success: () => connection.reportSuccess() })
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    try {
+      const wrapper = mountBanner()
+      await apiFetch('/admin/api/v1/pages').catch(() => {})
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[data-testid="offline-banner"]').attributes('data-state')).toBe('degraded')
+      expect(wrapper.text()).toContain('Connection unstable')
+    } finally {
+      setConnectionReporter(null)
+      vi.unstubAllGlobals()
+    }
   })
 
   it('"Check connection" button calls connectionState.probeNow', async () => {

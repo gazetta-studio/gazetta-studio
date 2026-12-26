@@ -27,11 +27,11 @@ function section(heading: string): string {
 describe('docs/offline.md (#1386)', () => {
   it('lists only the connection states the banner renders, with what triggers them', () => {
     const states = section('### Connection state')
-    // The store sets `reconnecting` and `online` in one synchronous call, so it never shows.
-    expect(states).not.toMatch(/\|\s*Reconnecting\s*\|/)
-    // Nothing reports request failures; only the browser's offline signal starts the checks.
-    expect(states).not.toMatch(/recent request failed|probing the server/i)
+    // There is no Reconnecting state (#1398).
+    expect(states).not.toMatch(/reconnecting/i)
+    // A failed request (network error or 5xx) starts the checks too (#1398).
     expect(states).toMatch(/browser reports/i)
+    expect(states).toMatch(/5xx/)
     expect(states).toMatch(/three checks/i)
     const banner = read(`${client}/components/OfflineBanner.vue`)
     for (const text of ['Connection unstable', 'Offline', 'Check connection']) {
@@ -40,10 +40,11 @@ describe('docs/offline.md (#1386)', () => {
     }
   })
 
-  it('says a server outage with the network up shows no banner, and quotes the save error', () => {
-    const toast = read(`${client}/stores/toast.ts`)
-    expect(toast).toContain("'Cannot connect to server'")
-    expect(section('### Connection state')).toContain('Cannot connect to server')
+  it('says a server outage with the network up shows the strip (#1398)', () => {
+    const states = section('### Connection state')
+    expect(states).not.toMatch(/no\s+banner appears/)
+    expect(doc).not.toMatch(/but there's no banner/)
+    expect(read(`${client}/api/_request.ts`)).toContain('export async function apiFetch')
   })
 
   it('names the health route and says any non-2xx answer counts as a failure', () => {
