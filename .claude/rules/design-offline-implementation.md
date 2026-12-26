@@ -26,7 +26,7 @@ Branch: `offline-v1` off `main`. Sequenced after AdminCache (depends on `AdminCa
 | 4 | BroadcastChannel cross-tab invalidation | ✓ | Low | Multi-tab coordination |
 | 5 | Vue Query setup + `IndexedDBPersister` bridge to L6 | ✓ | Medium | Query/mutation cache + offline queue |
 | 5b | Site tree reads through the query cache: site + active-target stores via `useQueryClient()`, cache fallback (immediate when offline), restore wait, 7-day retention, `buster` = version + site + owner (design-offline.md "The site tree reads through the query cache"; #962) | ✓ | Medium | Offline cold load shows the site tree; deep links load offline |
-| 6 | Connection state Pinia store: hybrid `navigator.onLine` + heartbeat to `/api/health` | ✓ | Medium | 5-state model |
+| 6 | Connection state Pinia store: hybrid `navigator.onLine` + heartbeat to `/api/health` | ✓ | Medium | 3-state model |
 | 7 | Health endpoint `GET /api/health` | ✓ | Low | Server-side support |
 | 8a | Pending-edits store migration — `editorStructural` only (pure-data subset) | ✓ | Medium | Structural edits survive reload |
 | 8b | usePersistedEditsStore (cross-page key) + auto-mirror on markDirty/stashCurrent + navigate seam rebuilds target via buildTarget + clear-on-save | ✓ | Medium | Content edits survive reload |
@@ -94,7 +94,7 @@ Branch: `offline-v1` off `main`. Sequenced after AdminCache (depends on `AdminCa
 ### Cut 6: Connection state store
 
 **Files added:**
-- `apps/admin/src/client/stores/connectionState.ts` — Pinia store; 5 states; navigator.onLine + heartbeat hybrid; subscribes Vue Query's onlineManager
+- `apps/admin/src/client/stores/connectionState.ts` — Pinia store; 3 states (`reconnecting` removed in #1398); navigator.onLine + heartbeat hybrid; subscribes Vue Query's onlineManager
 
 **Tests:** state transitions on simulated connection events
 

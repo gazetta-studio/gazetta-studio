@@ -1,17 +1,18 @@
 /**
- * Connection state — 5-state model + hybrid `navigator.onLine` +
- * heartbeat per `design-offline.md` Q2 lock.
+ * Connection state — `online` / `degraded` / `offline` + hybrid
+ * `navigator.onLine` + heartbeat per `design-offline.md` Q2 lock.
  *
  * # States
  *
  *   online        — recent successful request; quiet, no heartbeat
- *   degraded      — `navigator.onLine` false OR a request failed; 5s
+ *   degraded      — `navigator.onLine` false OR an API request failed
+ *                   (network error or 5xx, reported by `apiFetch`); 5s
  *                   heartbeat to /api/health; subtle "Connection
  *                   unstable" indicator
- *   offline       — N consecutive heartbeat failures; 30s heartbeat;
+ *   offline       — 3 consecutive heartbeat failures; 30s heartbeat;
  *                   persistent "Offline" banner; Vue Query pauses
- *   reconnecting  — heartbeat succeeded after offline; queue replay
- *                   triggers; transition to online
+ *
+ * A successful heartbeat or API request returns to `online`.
  *
  * # Hybrid logic
  *
@@ -27,7 +28,7 @@
  *
  * Vue Query treats `true` as "fetch normally, replay mutations,"
  * `false` as "pause queries, queue mutations." `online` and
- * `reconnecting` and `degraded` all keep Vue Query active —
+ * `degraded` both keep Vue Query active —
  * `degraded` is a UI hint, not a Vue Query gate. Only `offline`
  * pauses fetches.
  *
@@ -40,16 +41,17 @@
  *   - DIP: heartbeat function + onlineManager + clock are injected
  *     via factory options so tests don't need real timers, real
  *     fetch, or real Vue Query.
- *   - OCP: queue replay (Cut 9) hooks via `onReconnect` callback;
- *     adding it doesn't require touching the state machine.
+ *   - DIP: API modules report through `setConnectionReporter`
+ *     (`api/_request.ts`), wired in `main.ts`; they don't import
+ *     this store.
  */
 import { defineStore } from 'pinia'
 import { computed, onScopeDispose, ref } from 'vue'
 import { onlineManager } from '@tanstack/vue-query'
 import { UNVERSIONED_API_BASE } from '../api/_request.js'
 
-/** 5 connection states per `design-offline.md` Q2 lock. */
-export type ConnectionStatus = 'online' | 'degraded' | 'offline' | 'reconnecting'
+/** Connection states per `design-offline.md` Q2 lock. */
+export type ConnectionStatus = 'online' | 'degraded' | 'offline'
 
 /** N heartbeat failures in `degraded` before transition to `offline`. */
 const DEGRADED_TO_OFFLINE_THRESHOLD = 3
@@ -171,19 +173,7 @@ export const useConnectionState = defineStore('connectionState', () => {
 
   function handleHeartbeatSuccess(): void {
     consecutiveFailures.value = 0
-    if (status.value === 'offline') {
-      // Cleared offline — flag reconnecting so consumers fire queue
-      // replay. The transition to `online` happens immediately
-      // after; v1 doesn't yet have a queue to drain.
-      status.value = 'reconnecting'
-      syncVueQuery()
-      // Reconnecting → online in the same tick. Cut 9's save queue
-      // hook will introduce an awaitable replay step before this
-      // transition; for now we just go straight through.
-      status.value = 'online'
-      syncVueQuery()
-    } else if (status.value === 'degraded') {
-      // Heartbeat after a transient failure — back to online.
+    if (status.value !== 'online') {
       status.value = 'online'
       syncVueQuery()
     }
@@ -192,7 +182,7 @@ export const useConnectionState = defineStore('connectionState', () => {
 
   function handleHeartbeatFailure(): void {
     consecutiveFailures.value += 1
-    if (status.value === 'online' || status.value === 'reconnecting') {
+    if (status.value === 'online') {
       status.value = 'degraded'
       syncVueQuery()
     } else if (status.value === 'degraded' && consecutiveFailures.value >= DEGRADED_TO_OFFLINE_THRESHOLD) {
@@ -204,18 +194,28 @@ export const useConnectionState = defineStore('connectionState', () => {
   }
 
   /**
-   * Report a request failure (network error or server unavailable).
-   * Demotes `online` to `degraded` immediately and kicks off a probe.
-   * The save / list / etc. caller is the intended consumer; today
-   * no caller wires this — Cut 9 (save queue) will be the first.
+   * An API request failed (network error or 5xx; `apiFetch`). Demotes
+   * `online` to `degraded` and probes at once. The failure count stays
+   * 0: three failed heartbeats after it mean `offline`.
    */
   function reportFailure(): void {
     if (status.value === 'online') {
       status.value = 'degraded'
-      consecutiveFailures.value = 1
+      consecutiveFailures.value = 0
       syncVueQuery()
       scheduleHeartbeat(0)
     }
+  }
+
+  /**
+   * An API request got an answer (2xx or 3xx; `apiFetch`): the server is
+   * reachable, so clear `degraded` or `offline`. A heartbeat still
+   * waiting for its answer is ignored when it arrives.
+   */
+  function reportSuccess(): void {
+    if (status.value === 'online') return
+    latestTick += 1
+    handleHeartbeatSuccess()
   }
 
   /**
@@ -239,7 +239,7 @@ export const useConnectionState = defineStore('connectionState', () => {
   function onNavigatorOffline(): void {
     // The browser says we're offline. Demote immediately so the UI
     // feels responsive; the heartbeat will confirm.
-    if (status.value === 'online' || status.value === 'reconnecting') {
+    if (status.value === 'online') {
       status.value = 'degraded'
       syncVueQuery()
       scheduleHeartbeat(0)
@@ -272,10 +272,11 @@ export const useConnectionState = defineStore('connectionState', () => {
     consecutiveFailures,
     isOnline: computed(() => status.value === 'online'),
     isOffline: computed(() => status.value === 'offline'),
-    /** True for any state UI should surface (degraded/offline/reconnecting). */
+    /** True for any state UI should surface (degraded/offline). */
     isAttention: computed(() => status.value !== 'online'),
     tick,
     reportFailure,
+    reportSuccess,
     probeNow,
     // Test helpers (intentionally not part of the SRP-clean public
     // API but harmless on the Pinia store object).

@@ -21,7 +21,7 @@ import {
   type AssetRef,
 } from 'gazetta/admin-api/schemas'
 import type { AssetSummary } from 'gazetta/schema'
-import { apiUrl, authHeaders } from './_request.js'
+import { apiFetch, apiUrl, authHeaders } from './_request.js'
 import { problemMessage } from './client.js'
 
 export { AssetInUseError, AssetKindMismatchError }
@@ -63,7 +63,7 @@ export async function uploadAsset(file: File, name: string, alt: string | null):
   form.set('name', name)
   if (alt !== null) form.set('alt', alt)
 
-  const res = await fetch(apiUrl('/assets'), {
+  const res = await apiFetch(apiUrl('/assets'), {
     method: 'POST',
     headers: authHeaders(),
     body: form,
@@ -77,7 +77,7 @@ export async function uploadAsset(file: File, name: string, alt: string | null):
  * on 409 (refs still exist). Throws `AssetApiError` on any other failure.
  */
 export async function deleteAsset(name: string): Promise<void> {
-  const res = await fetch(apiUrl(`/assets/${encodeURIComponent(name)}`), {
+  const res = await apiFetch(apiUrl(`/assets/${encodeURIComponent(name)}`), {
     method: 'DELETE',
     headers: authHeaders(),
   })
@@ -96,7 +96,7 @@ export async function deleteAsset(name: string): Promise<void> {
  *      fix them, we don't refuse)
  */
 export async function replaceAsset(oldName: string, newName: string): Promise<void> {
-  const res = await fetch(
+  const res = await apiFetch(
     apiUrl(`/assets/${encodeURIComponent(oldName)}/replace-with/${encodeURIComponent(newName)}`),
     { method: 'POST', headers: authHeaders() },
   )
@@ -121,7 +121,7 @@ export interface ReplacedAssetFile {
 export async function replaceAssetFile(name: string, file: File): Promise<ReplacedAssetFile> {
   const form = new FormData()
   form.set('file', file)
-  const res = await fetch(apiUrl(`/assets/${encodeURIComponent(name)}/replace-file`), {
+  const res = await apiFetch(apiUrl(`/assets/${encodeURIComponent(name)}/replace-file`), {
     method: 'POST',
     headers: authHeaders(),
     body: form,
@@ -159,7 +159,7 @@ export async function uploadLocaleBytes(
   const form = new FormData()
   form.set('file', file)
   const qs = selectorQuery(selector)
-  const res = await fetch(apiUrl(`/assets/${encodeURIComponent(assetName)}/locale-bytes?${qs}`), {
+  const res = await apiFetch(apiUrl(`/assets/${encodeURIComponent(assetName)}/locale-bytes?${qs}`), {
     method: 'POST',
     headers: authHeaders(),
     body: form,
@@ -175,7 +175,7 @@ export async function uploadLocaleBytes(
  */
 export async function removeLocaleOverride(assetName: string, selector: AssetSelector): Promise<void> {
   const qs = selectorQuery(selector)
-  const res = await fetch(apiUrl(`/assets/${encodeURIComponent(assetName)}/locale-bytes?${qs}`), {
+  const res = await apiFetch(apiUrl(`/assets/${encodeURIComponent(assetName)}/locale-bytes?${qs}`), {
     method: 'DELETE',
     headers: authHeaders(),
   })
@@ -212,7 +212,7 @@ function localeQuery(locale: string | null | undefined): string {
  * summary carries `localeAlt`, that language's own alt.
  */
 export async function getAsset(name: string, locale?: string | null): Promise<AssetSummary> {
-  const res = await fetch(apiUrl(`/assets/${encodeURIComponent(name)}${localeQuery(locale)}`), {
+  const res = await apiFetch(apiUrl(`/assets/${encodeURIComponent(name)}${localeQuery(locale)}`), {
     headers: authHeaders(),
   })
   if (res.ok) return (await res.json()) as AssetSummary
@@ -234,7 +234,7 @@ export async function updateAssetMetadata(
   patch: AssetMetadataPatch,
   locale?: string | null,
 ): Promise<AssetSummary> {
-  const res = await fetch(apiUrl(`/assets/${encodeURIComponent(name)}${localeQuery(locale)}`), {
+  const res = await apiFetch(apiUrl(`/assets/${encodeURIComponent(name)}${localeQuery(locale)}`), {
     method: 'PATCH',
     headers: { ...authHeaders(), 'content-type': 'application/json' },
     body: JSON.stringify(patch),
@@ -322,7 +322,7 @@ export async function suggestAlt(name: string, locale?: string, signal?: AbortSi
   const params = new URLSearchParams()
   if (locale) params.set('locale', locale)
   const qs = params.toString() ? `?${params.toString()}` : ''
-  const res = await fetch(apiUrl(`/assets/${encodeURIComponent(name)}/suggest-alt${qs}`), {
+  const res = await apiFetch(apiUrl(`/assets/${encodeURIComponent(name)}/suggest-alt${qs}`), {
     method: 'POST',
     headers: authHeaders(),
     signal,

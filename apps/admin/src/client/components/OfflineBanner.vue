@@ -9,7 +9,8 @@
  *   - `online`        → no banner (absence is the state)
  *   - `degraded`      → subtle "Connection unstable" indicator
  *   - `offline`       → persistent "Offline" banner with "Check connection"
- *   - `reconnecting`  → subtle spinner + "Connection back"
+ *
+ * Leaving `offline` shows a transient "Connection back" toast.
  *
  * # Plain language locked
  *
@@ -38,7 +39,7 @@
  *
  * # Why a single component (not three)
  *
- * The four visible states (online, degraded, offline, reconnecting)
+ * The three states (online, degraded, offline)
  * share one mounting surface and one DOM region. Rendering each
  * via a separate component would fragment the styling concern and
  * push the orchestration into the parent. The `v-if` chain over
@@ -60,12 +61,7 @@ async function checkConnection(): Promise<void> {
   await connection.probeNow()
 }
 
-// Transient "Connection back" toast on `offline → reconnecting | online`
-// transition. Per design-offline.md Q2: "transition to `online`"
-// happens immediately after `reconnecting` in v1 (no save queue
-// yet). The transition is fast enough that watching for
-// `reconnecting` alone misses it; we watch the leading edge of any
-// state-change-from-offline.
+// Transient "Connection back" toast on the `offline → online` transition.
 let wasOffline = false
 onMounted(() => {
   wasOffline = connection.status === 'offline'
@@ -73,7 +69,7 @@ onMounted(() => {
 watch(
   () => connection.status,
   next => {
-    if (wasOffline && (next === 'online' || next === 'reconnecting')) {
+    if (wasOffline && next === 'online') {
       // Transient — auto-dismiss. Plain language ("Connection back"),
       // no jargon ("Reconnected" technically correct but Krug-ier).
       toast.show('Connection back', { type: 'info', duration: 3000 })
@@ -111,16 +107,6 @@ watch(
     <LoaderCircle class="banner-icon ui-spin" aria-hidden="true" />
     <span class="banner-text">Connection unstable</span>
   </div>
-
-  <div
-    v-else-if="connection.status === 'reconnecting'"
-    class="offline-banner offline-banner-reconnecting"
-    role="status"
-    data-testid="offline-banner"
-    data-state="reconnecting">
-    <LoaderCircle class="banner-icon ui-spin" aria-hidden="true" />
-    <span class="banner-text">Reconnecting</span>
-  </div>
 </template>
 
 <style scoped>
@@ -138,8 +124,7 @@ watch(
   border-bottom-color: var(--color-warning-fg);
   font-weight: 600;
 }
-.offline-banner-degraded,
-.offline-banner-reconnecting {
+.offline-banner-degraded {
   background: var(--color-info-bg);
   color: var(--color-info-fg);
   border-bottom-color: var(--color-border);

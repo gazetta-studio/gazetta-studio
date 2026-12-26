@@ -33,7 +33,7 @@
  */
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { apiUrl, authHeaders } from '../api/_request.js'
+import { apiFetch, apiUrl, authHeaders } from '../api/_request.js'
 
 export type ArchiveStatus =
   | 'idle'
@@ -295,7 +295,7 @@ class PurgeBlockedError extends Error {
 async function postArchive(kind: 'page' | 'fragment', name: string, aliasOf?: string): Promise<ArchiveSuccess> {
   const path = `/${kind}s/${encodeURIComponent(name)}/archive`
   const body = aliasOf ? JSON.stringify({ aliasOf }) : undefined
-  const res = await fetch(apiUrl(path), {
+  const res = await apiFetch(apiUrl(path), {
     method: 'POST',
     headers: authHeaders(body ? { 'Content-Type': 'application/json' } : {}),
     body,
@@ -306,7 +306,7 @@ async function postArchive(kind: 'page' | 'fragment', name: string, aliasOf?: st
 
 async function postUnarchive(kind: 'page' | 'fragment', name: string): Promise<UnarchiveSuccess> {
   const path = `/${kind}s/${encodeURIComponent(name)}/unarchive`
-  const res = await fetch(apiUrl(path), {
+  const res = await apiFetch(apiUrl(path), {
     method: 'POST',
     headers: authHeaders(),
   })
@@ -317,7 +317,7 @@ async function postUnarchive(kind: 'page' | 'fragment', name: string): Promise<U
 async function deletePurge(kind: 'page' | 'fragment', name: string, force?: boolean): Promise<PurgeSuccess> {
   const qs = force ? '?force=true' : ''
   const path = `/${kind}s/${encodeURIComponent(name)}/purge${qs}`
-  const res = await fetch(apiUrl(path), {
+  const res = await apiFetch(apiUrl(path), {
     method: 'DELETE',
     headers: authHeaders(),
   })
@@ -344,7 +344,7 @@ async function deletePurge(kind: 'page' | 'fragment', name: string, force?: bool
 
 async function patchAlias(kind: 'page' | 'fragment', name: string, aliasOf: string | null): Promise<void> {
   const path = `/${kind}s/${encodeURIComponent(name)}/alias`
-  const res = await fetch(apiUrl(path), {
+  const res = await apiFetch(apiUrl(path), {
     method: 'PATCH',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ aliasOf }),

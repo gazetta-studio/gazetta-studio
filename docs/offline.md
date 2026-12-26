@@ -22,21 +22,20 @@ offline"; offline is what happens to them. There's no toggle.
 ### Connection state
 
 A thin strip appears at the top of the admin when the browser reports
-that it has no network:
+that it has no network, or when a request to the admin's server fails:
 
 | State | What you see | What it means |
 |---|---|---|
 | Online | Nothing | Saves go through normally. The absence is the state. |
-| Connection unstable | Subtle "Connection unstable" with spinner | The browser reports no network; the admin is checking the server every 5 seconds. Editing keeps working. |
+| Connection unstable | Subtle "Connection unstable" with spinner | The browser reports no network, or a request to the server got no answer or a server error (5xx); the admin is checking the server every 5 seconds. Editing keeps working. |
 | Offline | Persistent "Offline" banner with "Check connection" button | Three checks failed in a row (about 10 seconds, or up to 25 when the server doesn't answer). Saving needs the connection; your unsaved edits are kept meanwhile. |
 
-When connection returns after offline, a transient toast says "Connection
-back" so you know without checking the banner.
+The strip clears as soon as a check or any other request to the server
+succeeds. When connection returns after offline, a transient toast says
+"Connection back" so you know without checking the banner.
 
-The checks start only when the browser reports that it's offline. If
-the network works but the admin's server is down or not answering, no
-banner appears: saves fail with "Cannot connect to server", and your
-unsaved edits are kept.
+A request the server refuses (a 4xx answer, such as a save that was
+edited by someone else) doesn't change the strip: the server answered.
 
 ### Save behavior
 
@@ -349,17 +348,17 @@ moments triggers the conflict.
 
 **Banner says "Offline" but I can browse other sites.**
 
-Once the browser has reported that it's offline, the admin checks
-`GET /admin/api/health`, and any answer other than 2xx, or none within
-5 seconds, counts as a failure. If the banner stays after the network
+Once the browser has reported that it's offline, or a request to the
+server has failed, the admin checks `GET /admin/api/health`, and any
+answer other than 2xx, or none within 5 seconds, counts as a failure. If the banner stays after the network
 is back, the admin's server is unreachable, not answering or answering
 errors there; check the admin process logs for the underlying cause.
 
-**Saves fail with "Cannot connect to server", but there's no banner.**
+**"Connection unstable" or "Offline" while other sites load fine.**
 
-The browser has a network, but the admin's server isn't answering. The
-banner only follows the browser's own offline signal. Check that the
-admin process is running and reachable.
+The browser has a network, but the admin's server isn't answering or
+answers with server errors (5xx). Check that the admin process is
+running and reachable, and its logs for the underlying cause.
 
 **Service worker doesn't update.**
 
