@@ -2,16 +2,24 @@
  * #1397: a hook entry's `phase` types its handler, so an inline handler
  * in `admin.hooks` compiles under `strict`, and a handler whose
  * signature doesn't fit its phase is a type error. Checked with the
- * TypeScript compiler, since vitest doesn't type-check test files.
+ * TypeScript compiler against the built package, since vitest doesn't
+ * type-check test files.
  */
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+// The package's real types entry (package.json `exports["."].types`), so
+// the check covers what users compile against. CI builds the package
+// before running its tests (ci.yml, test-shard).
+const builtTypes = resolve(pkgDir, 'dist/index.d.ts')
+if (!existsSync(builtTypes)) {
+  throw new Error(`${builtTypes} is missing: run \`npm run build\` first`)
+}
 
 function typeCheck(code: string): string[] {
   const root = mkdtempSync(join(tmpdir(), 'hook-entry-'))
@@ -27,7 +35,7 @@ function typeCheck(code: string): string[] {
       module: ts.ModuleKind.NodeNext,
       moduleResolution: ts.ModuleResolutionKind.NodeNext,
       types: [],
-      paths: { gazetta: [resolve(pkgDir, 'src/index.ts')] },
+      paths: { gazetta: [builtTypes] },
     })
     const sf = program.getSourceFile(file)!
     return [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)].map(d =>
@@ -86,6 +94,8 @@ describe('HookEntry is keyed by phase (#1397)', () => {
         '}',
       ].join('\n'),
     )
-    expect(errors.length).toBeGreaterThan(0)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatch(/is not assignable to type 'AfterPublishHook'/)
+    expect(errors[0]).toMatch(/Types of parameters 'scope' and 'target' are incompatible/)
   }, 120_000)
 })

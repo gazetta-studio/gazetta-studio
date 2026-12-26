@@ -4,16 +4,23 @@
  *
  * Every ```ts block starts with a `// <path>` line naming the file it
  * belongs to. The blocks are written to a temp project and type-checked
- * under `strict` with `gazetta` resolved to this package's source.
+ * under `strict` with `gazetta` resolved to the built package's types.
  */
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+// The package's real types entry (package.json `exports["."].types`), so
+// the check covers what users compile against. CI builds the package
+// before running its tests (ci.yml, test-shard).
+const builtTypes = resolve(pkgDir, 'dist/index.d.ts')
+if (!existsSync(builtTypes)) {
+  throw new Error(`${builtTypes} is missing: run \`npm run build\` first`)
+}
 const repoDir = resolve(pkgDir, '../..')
 const doc = readFileSync(resolve(repoDir, 'docs/hooks.md'), 'utf8')
 
@@ -46,7 +53,7 @@ function typeCheck(files: { path: string; code: string }[]): string[] {
       jsx: ts.JsxEmit.ReactJSX,
       types: ['node'],
       typeRoots: [resolve(repoDir, 'node_modules/@types')],
-      paths: { gazetta: [resolve(pkgDir, 'src/index.ts')] },
+      paths: { gazetta: [builtTypes] },
     })
     return names.flatMap(name => {
       const sf = program.getSourceFile(name)!
