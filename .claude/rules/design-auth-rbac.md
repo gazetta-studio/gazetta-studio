@@ -43,7 +43,7 @@ Adding auth/RBAC later means auditing every endpoint consumer and adding a Princ
   | Mode | Reads identity from | Use case |
   |---|---|---|
   | `none` (default) | — | Dev / solo / no auth, no RBAC, single-author behavior |
-  | `forwarded-user` | `X-Forwarded-User`, optional `X-Forwarded-Email`, `X-Forwarded-Groups` | Generic reverse-proxy mode (Caddy, oauth2-proxy, Authelia) |
+  | `forwarded-user` | `X-Forwarded-User`, optional `X-Forwarded-Email`, `X-Forwarded-Groups` (names configurable via `headers: { user, email, groups }`, e.g. Authelia's `Remote-*`) | Generic reverse-proxy mode (Caddy, oauth2-proxy, Authelia) |
   | `cloudflare-access` | `Cf-Access-Authenticated-User-Email`, signed JWT | Cloudflare Access |
   | `azure-easy-auth` | `X-MS-CLIENT-PRINCIPAL` (base64 JSON) | Azure App Service Easy Auth |
   | `aws-cognito` | `x-amzn-oidc-data` (JWT) | AWS ALB + Cognito |

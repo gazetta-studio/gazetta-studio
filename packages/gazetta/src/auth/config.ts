@@ -82,7 +82,8 @@ const noneAuthSchema = z
  * `forwarded-user` trust mode — generic reverse-proxy mode. The
  * upstream layer (oauth2-proxy, Authelia, Caddy with `forward_auth`,
  * etc.) populates `X-Forwarded-User` and optionally
- * `X-Forwarded-Email` / `X-Forwarded-Groups`.
+ * `X-Forwarded-Email` / `X-Forwarded-Groups` (or the names in
+ * `headers`).
  *
  * # Header-spoofing protection
  *
@@ -114,6 +115,19 @@ const forwardedUserAuthSchema = z
      * use `trustedProxies` instead.
      */
     allowAnyOrigin: z.boolean().optional(),
+    /**
+     * Names of the headers the proxy sets, for proxies that can't
+     * rename them (Authelia sends `Remote-User`, `Remote-Email`,
+     * `Remote-Groups`). Each defaults to its `X-Forwarded-*` name.
+     */
+    headers: z
+      .object({
+        user: z.string().min(1).optional(),
+        email: z.string().min(1).optional(),
+        groups: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
     roles: z.record(z.string(), roleSchema).optional(),
     /**
      * How long an approved elevation lasts, in minutes (design-agent-access.md

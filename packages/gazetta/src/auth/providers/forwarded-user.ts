@@ -5,7 +5,9 @@
  *
  * # Header contract
  *
- * The upstream layer authenticates the user, then sets:
+ * The upstream layer authenticates the user, then sets (names
+ * configurable via `headers`, for proxies such as Authelia that send
+ * `Remote-User` / `Remote-Email` / `Remote-Groups`):
  *
  *   - `X-Forwarded-User` (required) — the upstream subject; opaque
  *     to Gazetta, used as `Principal.id`
@@ -66,11 +68,11 @@ export interface ForwardedUserConfig {
   defaultRole?: string
   /**
    * Group → role mapping from `site.config.ts admin.auth`. The
-   * upstream proxy populates the standard `X-Forwarded-Groups`
-   * header (comma-separated); when set, that group list is resolved
-   * to a Gazetta role instead of falling back to `defaultRole`. The
-   * `roleMapping.claim` field is informational here — the header
-   * name is fixed by the reverse-proxy convention.
+   * upstream proxy populates the groups header (`X-Forwarded-Groups`
+   * unless `headers.groups` names another; comma-separated); when set,
+   * that group list is resolved to a Gazetta role instead of falling
+   * back to `defaultRole`. The `roleMapping.claim` field is
+   * informational here — `headers.groups` picks the header.
    */
   roleMapping?: RoleMapping
   /**
@@ -79,6 +81,17 @@ export interface ForwardedUserConfig {
    * resolver when `roleMapping` points at a non-built-in role.
    */
   customRoles?: Readonly<Record<string, ReadonlyArray<string>>>
+  /**
+   * Names of the headers carrying the user, email and groups. Each
+   * defaults to its `X-Forwarded-*` name; matched case-insensitively.
+   */
+  headers?: ForwardedUserHeaderNames
+}
+
+export interface ForwardedUserHeaderNames {
+  user?: string
+  email?: string
+  groups?: string
 }
 
 /**
@@ -112,6 +125,10 @@ export function createForwardedUserAuthProvider(config: ForwardedUserConfig): Au
   }
 
   const defaultRole = config.defaultRole ?? 'editor'
+  // AuthRequest.headers keys are lowercased by the principal middleware.
+  const userHeader = (config.headers?.user ?? 'X-Forwarded-User').toLowerCase()
+  const emailHeader = (config.headers?.email ?? 'X-Forwarded-Email').toLowerCase()
+  const groupsHeader = (config.headers?.groups ?? 'X-Forwarded-Groups').toLowerCase()
 
   return {
     trustMode: 'forwarded-user',
@@ -134,19 +151,19 @@ export function createForwardedUserAuthProvider(config: ForwardedUserConfig): Au
         }
       }
 
-      const user = req.headers.get('x-forwarded-user')
+      const user = req.headers.get(userHeader)
       if (!user || user.length === 0) {
         // No identity header — anonymous. Middleware turns this
         // into 401.
         return null
       }
 
-      const email = req.headers.get('x-forwarded-email') ?? undefined
+      const email = req.headers.get(emailHeader) ?? undefined
 
       let role: string
       let capabilities: ReadonlyArray<string>
       if (config.roleMapping) {
-        const groups = (req.headers.get('x-forwarded-groups') ?? '')
+        const groups = (req.headers.get(groupsHeader) ?? '')
           .split(',')
           .map(g => g.trim())
           .filter(Boolean)

@@ -58,21 +58,33 @@ Or simply omit `admin.auth` entirely.
 
 ### `forwarded-user`
 
-Generic reverse-proxy mode: a proxy in front of the admin signs people in and passes who they are in these request headers, which are the only names Gazetta reads:
+Generic reverse-proxy mode: a proxy in front of the admin signs people in and passes who they are in request headers. By default Gazetta reads these names:
 
 - `X-Forwarded-User` (required): the user id. It's also the actor id in the audit log and the `id` that `GET /api/v1/me` returns.
 - `X-Forwarded-Email` (optional)
 - `X-Forwarded-Groups` (optional, comma-separated; read by `roleMapping`, described under Roles and capabilities)
 
+If your proxy uses other names, set them with `headers` (each one you leave out keeps its default; names are case-insensitive):
+
+```ts
+admin: {
+  auth: {
+    trust: 'forwarded-user',
+    trustedProxies: ['127.0.0.1', '::1'],
+    headers: { user: 'Remote-User', email: 'Remote-Email', groups: 'Remote-Groups' },
+  },
+}
+```
+
 How common proxies send them:
 
 | Proxy | Setup |
 |---|---|
-| oauth2-proxy (proxy mode) | Sends `X-Forwarded-User`, `X-Forwarded-Email` and `X-Forwarded-Groups` as they are (with `--pass-user-headers`, on by default) |
-| Caddy with Authelia | Authelia answers with `Remote-User`, `Remote-Email` and `Remote-Groups`; rename them in Caddy's `forward_auth` block: `copy_headers Remote-User>X-Forwarded-User Remote-Email>X-Forwarded-Email Remote-Groups>X-Forwarded-Groups` |
-| traefik ForwardAuth | traefik copies the headers named in `authResponseHeaders` from the auth server's answer and creates none itself, so use an auth server whose answer includes `X-Forwarded-User` (and, if you use them, `X-Forwarded-Email` and `X-Forwarded-Groups`), and list those names in `authResponseHeaders` |
+| oauth2-proxy (proxy mode) | Sends `X-Forwarded-User`, `X-Forwarded-Email` and `X-Forwarded-Groups` as they are (with `--pass-user-headers`, on by default); no `headers` needed |
+| Caddy with Authelia | Authelia answers with `Remote-User`, `Remote-Email` and `Remote-Groups`; copy them in Caddy's `forward_auth` block (`copy_headers Remote-User Remote-Email Remote-Groups`) and set `headers` as in the example above |
+| traefik ForwardAuth | traefik copies the headers named in `authResponseHeaders` from the auth server's answer, under the same names; list your auth server's user, email and groups headers there (with Authelia, `Remote-User`, `Remote-Email`, `Remote-Groups`) and set `headers` to match |
 
-A request that arrives without `X-Forwarded-User` from these names gets `401`.
+A request that arrives without the user header gets `401`.
 
 **`trustedProxies` is required.** The forwarded headers carry no signature; anything that reaches the admin can set them. Gazetta accepts them only on a connection from an address in `trustedProxies`: the proxy's address as the admin's server sees it. Addresses named in headers such as `X-Forwarded-For` don't count. List the proxies that connect to the admin directly; a proxy on the same machine connects from `127.0.0.1` or `::1`, so list those.
 
@@ -231,7 +243,7 @@ admin: {
 }
 ```
 
-- `claim`: where the user's groups come from. For `cloudflare-access` and `aws-cognito`, the name of the JWT claim holding a list of groups (for example `groups`, or `cognito:groups` for Cognito); for `azure-easy-auth`, the claim type in `X-MS-CLIENT-PRINCIPAL` (commonly `roles`; Azure sends one claim per group). `forwarded-user` always reads the comma-separated `X-Forwarded-Groups` header, so `claim` is only a label there.
+- `claim`: where the user's groups come from. For `cloudflare-access` and `aws-cognito`, the name of the JWT claim holding a list of groups (for example `groups`, or `cognito:groups` for Cognito); for `azure-easy-auth`, the claim type in `X-MS-CLIENT-PRINCIPAL` (commonly `roles`; Azure sends one claim per group). `forwarded-user` reads the comma-separated groups header (`X-Forwarded-Groups`, or the name in `headers.groups`), so `claim` is only a label there.
 - `map`: upstream group name → Gazetta role name, a built-in role or one declared in `roles`. When a user is in several mapped groups, the first entry in `map` that matches wins, so list the most powerful role first.
 - `defaultRole` (optional): the role for users in none of the mapped groups. Leave it out, or set it to `null`, to turn those users away with `401`.
 
