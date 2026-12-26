@@ -291,11 +291,14 @@ Locked per the grilling that produced this design:
 ### `HookContribution` shape
 
 ```ts
-interface HookEntry {
-  phase: HookPhase                              // beforeSave, afterPublish, etc.
-  handler: HookHandler                          // the function that runs
-  options?: HookOptions                         // priority, name, timeout
-}
+// A union keyed by phase: the phase types the handler (#1397)
+type HookEntry = {
+  [P in HookPhase]: {
+    phase: P                                    // beforeSave, afterPublish, etc.
+    handler: HookHandler<P>                     // the function that runs
+    options?: HookOptions                       // priority, name, timeout
+  }
+}[HookPhase]
 
 interface HookContribution {
   source: string                                // package identity, e.g. '@example/cdn-purge'

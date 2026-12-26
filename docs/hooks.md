@@ -69,7 +69,7 @@ When one publish goes to several destinations, `beforePublish` runs once per des
 
 ## Writing a site-local hook
 
-A hook is a function that returns a `HookContribution`. The contribution carries a `source`, recorded in the audit log, and one or more `hooks` entries. Type each handler with its phase type (`BeforeSaveHook`, `AfterPublishHook`, …) so its parameters are typed:
+A hook is a function that returns a `HookContribution`. The contribution carries a `source`, recorded in the audit log, and one or more `hooks` entries. An entry's `phase` types its handler, so a handler written inline in the entry gets typed parameters, and one whose signature doesn't fit the phase doesn't compile. A handler written separately, as below, takes its phase type (`BeforeSaveHook`, `AfterPublishHook`, …):
 
 ```ts
 // admin/hooks/default-description.ts
@@ -104,24 +104,30 @@ The file path is your choice: nothing is imported automatically. `admin/hooks/` 
 
 ```ts
 // admin/hooks/slack-notify.ts
-import type { AfterPublishHook, HookContribution } from 'gazetta'
+import type { HookContribution } from 'gazetta'
 
 export function slackNotify(opts: { webhookUrl: string; name?: string }): HookContribution {
-  const afterPublish: AfterPublishHook = async (target, result) => {
-    const failed = result.itemsFailed.length
-    const text = `Published ${result.itemsPublished.length} items to ${target}${failed ? `, ${failed} failed` : ''}.`
-    const res = await fetch(opts.webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      // Give up before the hook's 5-second timeout.
-      signal: AbortSignal.timeout(4000),
-    })
-    if (!res.ok) throw new Error(`Slack answered ${res.status}`)
-  }
   return {
     source: 'site-local:slack-notify',
-    hooks: [{ phase: 'afterPublish', handler: afterPublish, options: { name: opts.name ?? 'slack-notify' } }],
+    hooks: [
+      {
+        phase: 'afterPublish',
+        // Written inline: the phase types `target` and `result`.
+        handler: async (target, result) => {
+          const failed = result.itemsFailed.length
+          const text = `Published ${result.itemsPublished.length} items to ${target}${failed ? `, ${failed} failed` : ''}.`
+          const res = await fetch(opts.webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text }),
+            // Give up before the hook's 5-second timeout.
+            signal: AbortSignal.timeout(4000),
+          })
+          if (!res.ok) throw new Error(`Slack answered ${res.status}`)
+        },
+        options: { name: opts.name ?? 'slack-notify' },
+      },
+    ],
   }
 }
 ```

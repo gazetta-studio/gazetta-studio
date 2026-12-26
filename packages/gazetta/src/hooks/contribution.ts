@@ -58,15 +58,21 @@ import type { HookHandler, HookOptions, HookPhase } from './types.js'
  * the handler, and per-handler options (priority / name /
  * timeout).
  *
+ * A union keyed by `phase`, so the phase types the handler: an
+ * inline handler's parameters are inferred under `strict`, and a
+ * handler shaped for another phase doesn't compile.
+ *
  * `source` is intentionally absent — it lives on the parent
  * `HookContribution` and gets stamped at registration time.
  * Per-entry override would defeat the bundling rationale.
  */
-export interface HookEntry {
-  readonly phase: HookPhase
-  readonly handler: HookHandler
-  readonly options?: HookOptions
-}
+export type HookEntry = {
+  [P in HookPhase]: {
+    readonly phase: P
+    readonly handler: HookHandler<P>
+    readonly options?: HookOptions
+  }
+}[HookPhase]
 
 /**
  * What a hook factory returns. Operators add to
