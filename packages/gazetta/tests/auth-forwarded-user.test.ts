@@ -18,6 +18,7 @@ import {
   AuthConfigSchema,
   AuthConfigurationError,
   AuthenticationError,
+  buildAuthProvider,
   createForwardedUserAuthProvider,
   ipMatchesAny,
   parseRule,
@@ -265,5 +266,70 @@ describe('createForwardedUserAuthProvider (Cut 3)', () => {
     await expect(provider.extractPrincipal(makeReq({ peerAddress: '8.8.8.8', user: 'c' }))).rejects.toBeInstanceOf(
       AuthenticationError,
     )
+  })
+})
+
+describe('forwarded-user: configurable header names (#1396)', () => {
+  const remoteHeaders = { user: 'Remote-User', email: 'Remote-Email', groups: 'Remote-Groups' }
+  function remoteReq(peerAddress: string, h: Record<string, string>) {
+    const map = new Map<string, string>()
+    for (const [k, v] of Object.entries(h)) map.set(k.toLowerCase(), v)
+    return { headers: map, peerAddress }
+  }
+
+  it('reads user, email and groups from the configured header names (Authelia)', async () => {
+    const provider = createForwardedUserAuthProvider({
+      trustedProxies: ['10.0.0.0/8'],
+      headers: remoteHeaders,
+      roleMapping: { claim: 'groups', map: { admins: 'admin' }, defaultRole: null },
+    })
+    const principal = await provider.extractPrincipal(
+      remoteReq('10.0.0.5', {
+        'Remote-User': 'alice',
+        'Remote-Email': 'alice@example.com',
+        'Remote-Groups': 'staff, admins',
+      }),
+    )
+    expect(principal).toMatchObject({ id: 'alice', email: 'alice@example.com', role: 'admin' })
+  })
+
+  it('ignores the default X-Forwarded-* headers once other names are configured', async () => {
+    const provider = createForwardedUserAuthProvider({ trustedProxies: ['10.0.0.0/8'], headers: remoteHeaders })
+    expect(await provider.extractPrincipal(makeReq({ peerAddress: '10.0.0.5', user: 'alice' }))).toBeNull()
+  })
+
+  it('still applies the trusted-proxy check with custom header names', async () => {
+    const provider = createForwardedUserAuthProvider({ trustedProxies: ['10.0.0.0/8'], headers: remoteHeaders })
+    await expect(provider.extractPrincipal(remoteReq('8.8.8.8', { 'Remote-User': 'mallory' }))).rejects.toBeInstanceOf(
+      AuthenticationError,
+    )
+  })
+
+  it('accepts headers in the config schema, and buildAuthProvider passes them through', async () => {
+    const parsed = AuthConfigSchema.parse({
+      trust: 'forwarded-user',
+      trustedProxies: ['10.0.0.1'],
+      headers: remoteHeaders,
+    })
+    const provider = buildAuthProvider(parsed)
+    const principal = await provider.extractPrincipal(remoteReq('10.0.0.1', { 'Remote-User': 'bob' }))
+    expect(principal?.id).toBe('bob')
+  })
+
+  it('lets a partial headers block keep the default names for the rest', async () => {
+    const provider = createForwardedUserAuthProvider({ allowAnyOrigin: true, headers: { user: 'Remote-User' } })
+    const principal = await provider.extractPrincipal(
+      remoteReq('1.2.3.4', { 'Remote-User': 'carol', 'X-Forwarded-Email': 'carol@example.com' }),
+    )
+    expect(principal).toMatchObject({ id: 'carol', email: 'carol@example.com' })
+  })
+
+  it('rejects unknown keys in headers', () => {
+    const result = AuthConfigSchema.safeParse({
+      trust: 'forwarded-user',
+      allowAnyOrigin: true,
+      headers: { user: 'Remote-User', name: 'Remote-Name' },
+    })
+    expect(result.success).toBe(false)
   })
 })
