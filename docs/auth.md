@@ -86,6 +86,8 @@ How common proxies send them:
 
 A request that arrives without the user header gets `401`.
 
+Your proxy must set or remove each of these headers on every request. If one reaches the admin unchanged from the browser, anyone who can sign in can claim another user's id, email or groups.
+
 **`trustedProxies` is required.** The forwarded headers carry no signature; anything that reaches the admin can set them. Gazetta accepts them only on a connection from an address in `trustedProxies`: the proxy's address as the admin's server sees it. Addresses named in headers such as `X-Forwarded-For` don't count. List the proxies that connect to the admin directly; a proxy on the same machine connects from `127.0.0.1` or `::1`, so list those.
 
 A connection from any other address gets `401` on every `/api/*` route except `/api/health`, with or without identity headers. `/api/health` answers `200` from any address, so container health checks can call it directly.

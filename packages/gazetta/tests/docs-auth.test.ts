@@ -38,7 +38,8 @@ describe('docs/auth.md (#1369)', () => {
     const fu = section('`forwarded-user`')
     expect(fu).toContain('oauth2-proxy')
     expect(fu).toContain('Remote-User') // Authelia's header
-    expect(fu).toContain('copy_headers Remote-User>X-Forwarded-User') // Caddy rename
+    expect(fu).toContain('copy_headers Remote-User Remote-Email Remote-Groups') // Caddy copies Authelia's headers
+    expect(fu).toContain("headers: { user: 'Remote-User', email: 'Remote-Email', groups: 'Remote-Groups' }") // and the config names them
     expect(fu).toMatch(/traefik[\s\S]*authResponseHeaders/i)
     expect(fu).toContain('127.0.0.1')
     expect(fu).toContain('::1')

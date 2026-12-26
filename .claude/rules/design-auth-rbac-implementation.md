@@ -58,7 +58,7 @@ Branch: `auth-rbac-v1` off `main` (after TS config migration is shipped per Phas
 ### Cut 3: `forwarded-user` trust mode
 
 **Files added:**
-- `packages/gazetta/src/auth/providers/forwarded-user.ts` — reads `X-Forwarded-User`, `X-Forwarded-Email`, `X-Forwarded-Groups`
+- `packages/gazetta/src/auth/providers/forwarded-user.ts` — reads `X-Forwarded-User`, `X-Forwarded-Email`, `X-Forwarded-Groups` (names configurable via `headers: { user, email, groups }`, for proxies such as Authelia that send `Remote-*`)
 - Header-spoofing protection: requires source IP whitelist OR explicit operator opt-in (`admin.auth.allowAnyOrigin: true`)
 
 **Tests:** header parsing + missing-header fallback + IP whitelist enforcement
