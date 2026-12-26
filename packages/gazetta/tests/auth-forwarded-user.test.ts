@@ -325,11 +325,43 @@ describe('forwarded-user: configurable header names (#1396)', () => {
   })
 
   it('rejects unknown keys in headers', () => {
+    const base = { trust: 'forwarded-user', allowAnyOrigin: true } as const
+    expect(AuthConfigSchema.safeParse({ ...base, headers: { user: 'Remote-User' } }).success).toBe(true)
+    expect(AuthConfigSchema.safeParse({ ...base, headers: { user: 'Remote-User', name: 'Remote-Name' } }).success).toBe(
+      false,
+    )
+  })
+
+  it.each(['Remote User', 'Remote-User:', 'X-User\r\nX-Evil', 'Rémote-User', ''])(
+    'rejects %j as a header name',
+    name => {
+      const result = AuthConfigSchema.safeParse({
+        trust: 'forwarded-user',
+        allowAnyOrigin: true,
+        headers: { user: name },
+      })
+      expect(result.success).toBe(false)
+    },
+  )
+
+  it('explains a header name that is not an HTTP token', () => {
     const result = AuthConfigSchema.safeParse({
       trust: 'forwarded-user',
       allowAnyOrigin: true,
-      headers: { user: 'Remote-User', name: 'Remote-Name' },
+      headers: { groups: 'Remote Groups' },
     })
     expect(result.success).toBe(false)
+    expect(result.error?.issues[0]?.message).toMatch(/HTTP tokens/)
+    expect(result.error?.issues[0]?.path).toEqual(['headers', 'groups'])
+  })
+
+  it('rejects two fields naming the same header, ignoring case', () => {
+    const result = AuthConfigSchema.safeParse({
+      trust: 'forwarded-user',
+      allowAnyOrigin: true,
+      headers: { user: 'Remote-User', groups: 'remote-user' },
+    })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues[0]?.message).toMatch(/headers\.user and headers\.groups/)
   })
 })

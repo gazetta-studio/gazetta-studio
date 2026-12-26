@@ -79,6 +79,15 @@ const noneAuthSchema = z
   .strict()
 
 /**
+ * An HTTP header name: an RFC 9110 token (section 5.1), so a name with a
+ * space, colon or other separator is refused at config load.
+ */
+const headerNameSchema = z.string().regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/, {
+  message:
+    "Header names must be HTTP tokens: letters, digits and !#$%&'*+.^_`|~- only, with no spaces or colons (for example Remote-User).",
+})
+
+/**
  * `forwarded-user` trust mode — generic reverse-proxy mode. The
  * upstream layer (oauth2-proxy, Authelia, Caddy with `forward_auth`,
  * etc.) populates `X-Forwarded-User` and optionally
@@ -122,11 +131,26 @@ const forwardedUserAuthSchema = z
      */
     headers: z
       .object({
-        user: z.string().min(1).optional(),
-        email: z.string().min(1).optional(),
-        groups: z.string().min(1).optional(),
+        user: headerNameSchema.optional(),
+        email: headerNameSchema.optional(),
+        groups: headerNameSchema.optional(),
       })
       .strict()
+      .superRefine((names, ctx) => {
+        const seen = new Map<string, string>()
+        for (const key of ['user', 'email', 'groups'] as const) {
+          const name = names[key]
+          if (!name) continue
+          const other = seen.get(name.toLowerCase())
+          if (other) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `headers.${other} and headers.${key} both name the header "${name}"; each needs its own header (names are case-insensitive).`,
+              path: [key],
+            })
+          } else seen.set(name.toLowerCase(), key)
+        }
+      })
       .optional(),
     roles: z.record(z.string(), roleSchema).optional(),
     /**
