@@ -37,6 +37,10 @@ succeeds. When connection returns after offline, a transient toast says
 A request the server refuses (a 4xx answer, such as a save that was
 edited by someone else) doesn't change the strip: the server answered.
 
+A save that fails shows "Cannot connect to server" when the server
+doesn't answer, or the server's error message when it answers with an
+error; your unsaved edits are kept.
+
 ### Save behavior
 
 Click Save the same way regardless of connection state. The button label

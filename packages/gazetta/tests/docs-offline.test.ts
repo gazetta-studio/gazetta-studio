@@ -45,6 +45,9 @@ describe('docs/offline.md (#1386)', () => {
     expect(states).not.toMatch(/no\s+banner appears/)
     expect(doc).not.toMatch(/but there's no banner/)
     expect(read(`${client}/api/_request.ts`)).toContain('export async function apiFetch')
+    // A failed save still names the error the toast shows (#2080).
+    expect(read(`${client}/stores/toast.ts`)).toContain("'Cannot connect to server'")
+    expect(states).toContain('Cannot connect to server')
   })
 
   it('names the health route and says any non-2xx answer counts as a failure', () => {
