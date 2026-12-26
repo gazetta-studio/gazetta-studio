@@ -127,13 +127,9 @@ interface HookContribution {
   readonly hooks: ReadonlyArray<HookEntry>
   readonly serviceAccount?: readonly Capability[]             // opt-in elevation; declared by author, approved by operator import
 }
-
-interface HookEntry {
-  readonly phase: HookPhase
-  readonly handler: HookHandler
-  readonly options?: HookOptions                              // { name?, priority?, timeout? }
-}
 ```
+
+`HookEntry` is a union keyed by `phase`, so an entry's `phase` types its `handler` (and its `options?`: name, priority, timeout); see [design-hooks.md](design-hooks.md).
 
 Wires into `admin.hooks: HookContribution[]`. Multiple handlers per contribution allowed (one factory contributing both `afterSave` + `afterPublish` shares closure state). Composition by priority bands (built-in 0-99 / factory 100-999 / site-local 1000+).
 
