@@ -45,6 +45,7 @@ import { AuthenticationError, AuthConfigurationError } from '../errors.js'
 import { ipMatchesAny, type ParsedRule, parseRules } from '../ip-match.js'
 import { expandRole } from '../capabilities.js'
 import { resolveRole } from '../role-resolver.js'
+import { DEFAULT_FORWARDED_HEADERS } from '../config.js'
 
 export interface ForwardedUserConfig {
   /**
@@ -126,9 +127,9 @@ export function createForwardedUserAuthProvider(config: ForwardedUserConfig): Au
 
   const defaultRole = config.defaultRole ?? 'editor'
   // AuthRequest.headers keys are lowercased by the principal middleware.
-  const userHeader = (config.headers?.user ?? 'X-Forwarded-User').toLowerCase()
-  const emailHeader = (config.headers?.email ?? 'X-Forwarded-Email').toLowerCase()
-  const groupsHeader = (config.headers?.groups ?? 'X-Forwarded-Groups').toLowerCase()
+  const userHeader = (config.headers?.user ?? DEFAULT_FORWARDED_HEADERS.user).toLowerCase()
+  const emailHeader = (config.headers?.email ?? DEFAULT_FORWARDED_HEADERS.email).toLowerCase()
+  const groupsHeader = (config.headers?.groups ?? DEFAULT_FORWARDED_HEADERS.groups).toLowerCase()
 
   return {
     trustMode: 'forwarded-user',
