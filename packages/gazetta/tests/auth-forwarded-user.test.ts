@@ -364,4 +364,24 @@ describe('forwarded-user: configurable header names (#1396)', () => {
     expect(result.success).toBe(false)
     expect(result.error?.issues[0]?.message).toMatch(/headers\.user and headers\.groups/)
   })
+
+  it('rejects a name that matches another field left at its default header', () => {
+    const result = AuthConfigSchema.safeParse({
+      trust: 'forwarded-user',
+      allowAnyOrigin: true,
+      headers: { user: 'x-forwarded-groups' },
+    })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues[0]?.message).toMatch(/headers\.user and headers\.groups \(default X-Forwarded-Groups\)/)
+    expect(result.error?.issues[0]?.path).toEqual(['headers', 'user'])
+  })
+
+  it('accepts a name that matches a default once that field is moved elsewhere', () => {
+    const result = AuthConfigSchema.safeParse({
+      trust: 'forwarded-user',
+      allowAnyOrigin: true,
+      headers: { user: 'X-Forwarded-Email', email: 'Remote-Email' },
+    })
+    expect(result.success).toBe(true)
+  })
 })

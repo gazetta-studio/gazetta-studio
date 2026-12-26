@@ -78,6 +78,13 @@ const noneAuthSchema = z
   })
   .strict()
 
+/** The headers `forwarded-user` reads when `headers` doesn't name others. */
+export const DEFAULT_FORWARDED_HEADERS = {
+  user: 'X-Forwarded-User',
+  email: 'X-Forwarded-Email',
+  groups: 'X-Forwarded-Groups',
+} as const
+
 /**
  * An HTTP header name: an RFC 9110 token (section 5.1), so a name with a
  * space, colon or other separator is refused at config load.
@@ -137,16 +144,19 @@ const forwardedUserAuthSchema = z
       })
       .strict()
       .superRefine((names, ctx) => {
+        // Compare the names in effect, defaults included: `user: 'X-Forwarded-Groups'`
+        // with groups left at its default would read the user id as the group list.
         const seen = new Map<string, string>()
         for (const key of ['user', 'email', 'groups'] as const) {
-          const name = names[key]
-          if (!name) continue
+          const name = names[key] ?? DEFAULT_FORWARDED_HEADERS[key]
           const other = seen.get(name.toLowerCase())
           if (other) {
+            const which = (k: 'user' | 'email' | 'groups') =>
+              names[k] ? `headers.${k}` : `headers.${k} (default ${DEFAULT_FORWARDED_HEADERS[k]})`
             ctx.addIssue({
               code: 'custom',
-              message: `headers.${other} and headers.${key} both name the header "${name}"; each needs its own header (names are case-insensitive).`,
-              path: [key],
+              message: `${which(other as 'user' | 'email' | 'groups')} and ${which(key)} both name the header "${name}"; each needs its own header (names are case-insensitive). Set the other one to a different name.`,
+              path: [names[key] ? key : other],
             })
           } else seen.set(name.toLowerCase(), key)
         }

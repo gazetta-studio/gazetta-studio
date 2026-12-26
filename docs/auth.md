@@ -64,7 +64,7 @@ Generic reverse-proxy mode: a proxy in front of the admin signs people in and pa
 - `X-Forwarded-Email` (optional)
 - `X-Forwarded-Groups` (optional, comma-separated; read by `roleMapping`, described under Roles and capabilities)
 
-If your proxy uses other names, set them with `headers` (each one you leave out keeps its default; names are case-insensitive):
+If your proxy uses other names, set them with `headers` (each one you leave out keeps its default; names are case-insensitive). The user, email and groups headers must all be different, defaults included: `headers: { user: 'X-Forwarded-Email' }` is refused unless `email` names another header. For Authelia:
 
 ```ts
 admin: {
