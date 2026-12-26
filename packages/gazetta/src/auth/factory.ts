@@ -124,6 +124,7 @@ export function buildAuthProvider(config: AuthConfig | undefined): AuthIdentityP
       return createForwardedUserAuthProvider({
         trustedProxies: config.trustedProxies,
         allowAnyOrigin: config.allowAnyOrigin,
+        headers: config.headers,
         roleMapping: config.roleMapping,
         customRoles: flattenRoles(config.roles),
       })
