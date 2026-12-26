@@ -14,7 +14,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { ValidationIssue } from '../api/client.js'
-import { API_BASE, apiUrl, authHeaders } from '../api/_request.js'
+import { API_BASE, apiFetch, apiUrl, authHeaders } from '../api/_request.js'
 
 interface IssuesByItem {
   [itemPath: string]: ValidationIssue[]
@@ -78,7 +78,7 @@ export const useValidationScannerStore = defineStore('validationScanner', () => 
     try {
       // `apiUrl()` already prefixes API_BASE (which ends in `/api/v1`); the path
       // arg is relative to that base. Convention from sibling api modules.
-      const res = await fetch(apiUrl('/validation/issues'), {
+      const res = await apiFetch(apiUrl('/validation/issues'), {
         headers: authHeaders(),
       })
       if (!res.ok) {

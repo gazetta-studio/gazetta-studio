@@ -73,3 +73,39 @@ export function authHeaders(extra: Record<string, string> = {}): Record<string, 
 export function apiUrl(path: string): string {
   return `${API_BASE}${withActiveTarget(path)}`
 }
+
+/**
+ * Where API requests report whether the server answered. Injected at
+ * boot (`main.ts`) with the connection-state store, like the active-target
+ * provider, so these modules don't load Pinia stores.
+ */
+export interface ConnectionReporter {
+  /** A network error or a 5xx answer. */
+  failure(): void
+  /** A 2xx or 3xx answer. */
+  success(): void
+}
+let connectionReporter: ConnectionReporter | null = null
+
+export function setConnectionReporter(reporter: ConnectionReporter | null): void {
+  connectionReporter = reporter
+}
+
+/**
+ * `fetch` for admin API requests. Network errors and 5xx answers report a
+ * failure, 2xx and 3xx a success; a 4xx answer is the server answering a
+ * bad request, and an aborted request was the caller's choice, so neither
+ * reports anything.
+ */
+export async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  let res: Response
+  try {
+    res = await fetch(input, init)
+  } catch (err) {
+    if ((err as { name?: unknown } | null)?.name !== 'AbortError') connectionReporter?.failure()
+    throw err
+  }
+  if (res.status >= 500) connectionReporter?.failure()
+  else if (res.status < 400) connectionReporter?.success()
+  return res
+}

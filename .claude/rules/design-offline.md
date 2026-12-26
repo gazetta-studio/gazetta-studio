@@ -323,20 +323,22 @@ Hybrid: `navigator.onLine` for instant UI signal + heartbeat to confirm/correct.
 | State | Heartbeat behavior |
 |---|---|
 | `online` (recent successful request) | No heartbeat; quiet |
-| `degraded` (`navigator.onLine` false OR failed request) | Heartbeat every 5s |
-| `offline` (heartbeat failed N times) | Backoff to every 30s |
-| `reconnecting` (heartbeat succeeded after offline) | Trigger queue replay; transition to `online` |
+| `degraded` (`navigator.onLine` false OR an API request failed: network error or 5xx) | Heartbeat every 5s |
+| `offline` (heartbeat failed 3 times) | Backoff to every 30s |
+
+A successful heartbeat or API request returns to `online`; a 4xx answer and an aborted request change nothing. The admin's API requests go through `apiFetch` (`api/_request.ts`), which reports to the connection state. A `reconnecting` state (after `offline`, until queued saves are replayed) was removed: with no save queue it was set and left in the same call, so it never showed. The save queue (Cut 9c) designs its replay UI itself.
+
+Decided: maintainer, 2026-10-24 (#1398)
 
 **Endpoint**: `GET /api/health` returning `{ ok: true, timestamp }`. Lightweight (no DB query, no auth check); public; cacheable at edge for `dynamic` targets with worker.
 
-**Connection state model**: five states surfaced via Pinia store `useConnectionState`:
+**Connection state model**: three states surfaced via Pinia store `useConnectionState`:
 
 | State | UI |
 |---|---|
 | `online` | No banner; normal UI |
 | `degraded` | Subtle indicator ("Connection unstable"); appears after 1 failure; clears on success |
 | `offline` | Persistent banner ("Offline — your edits are queued") with status pulse |
-| `reconnecting` | Banner ("Syncing your edits...") with progress; clears when queue empty |
 
 **Vue Query integration**:
 
@@ -344,7 +346,7 @@ Hybrid: `navigator.onLine` for instant UI signal + heartbeat to confirm/correct.
 import { onlineManager } from '@tanstack/vue-query'
 
 connectionState.$subscribe((mutation, state) => {
-  onlineManager.setOnline(state.status === 'online' || state.status === 'reconnecting')
+  onlineManager.setOnline(state.status !== 'offline')
 })
 ```
 
@@ -450,7 +452,6 @@ Connection state via `useConnectionState` Pinia store drives global banner:
 | `online` | Hidden |
 | `degraded` | Subtle "Connection unstable" |
 | `offline` | Persistent "Offline — your edits are queued" |
-| `reconnecting` | "Syncing N edits..." with progress |
 
 ### Per-item "last synced" timestamp
 
@@ -587,7 +588,7 @@ LRU eviction kicks in only at 100% (per `design-cache.md` Gap 1 lock). The 80% w
 
 ### Replay progress UI
 
-When reconnecting with a queue:
+When the connection returns with queued saves:
 
 | Queue state | UI |
 |---|---|

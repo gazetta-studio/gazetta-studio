@@ -7,6 +7,7 @@ import { selectBrowserCacheProvider } from './cache/provider-selector.js'
 import { createAdminQueryClient, createGazettaClientPersister } from './queries/client.js'
 import { createGazettaPersister } from './queries/persister.js'
 import { useConnectionState } from './stores/connectionState.js'
+import { setConnectionReporter } from './api/_request.js'
 import { attachDraftPersistence } from './drafts/persistence.js'
 import { selectDraftStore } from './drafts/select.js'
 import { askIdentity, resolveDraftIdentity, retryIdentity } from './drafts/identity.js'
@@ -64,6 +65,8 @@ async function bootstrap(): Promise<void> {
   // when degraded. Must run after Pinia install + before mount so
   // the first render sees a populated state.
   const connection = useConnectionState()
+  // API requests report network errors and 5xx answers (and successes) to it.
+  setConnectionReporter({ failure: () => connection.reportFailure(), success: () => connection.reportSuccess() })
   configureReadThrough({ client: queryClient, restored, isOffline: () => connection.isOffline })
 
   // Wire pending-edits persistence on top of the L6 cache. Both

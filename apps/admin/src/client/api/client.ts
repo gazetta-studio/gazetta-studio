@@ -1,7 +1,7 @@
 // Wire-level plumbing (base URL, active-target injection, auth headers)
 // lives in `_request.ts` and is shared with other API modules (e.g.
 // `api/assets.ts`). Everything in this file is JSON-CRUD specific.
-import { API_BASE as BASE, apiUrl, authHeaders, getActiveTarget } from './_request.js'
+import { API_BASE as BASE, apiFetch, apiUrl, authHeaders, getActiveTarget } from './_request.js'
 
 export { setActiveTargetProvider } from './_request.js'
 
@@ -139,7 +139,7 @@ export function apiError(res: Response, body: Record<string, unknown>, fallback:
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), {
+  const res = await apiFetch(apiUrl(path), {
     ...options,
     headers: authHeaders({ 'Content-Type': 'application/json', ...(options?.headers as Record<string, string>) }),
   })
@@ -165,7 +165,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
  * back as `If-Match` on the next save.
  */
 async function requestWithEtag<T>(path: string, options?: RequestInit): Promise<{ data: T; etag: string | null }> {
-  const res = await fetch(apiUrl(path), {
+  const res = await apiFetch(apiUrl(path), {
     ...options,
     headers: authHeaders({ 'Content-Type': 'application/json', ...(options?.headers as Record<string, string>) }),
   })
@@ -202,7 +202,7 @@ async function publishStream(
 ): Promise<PublishResult[]> {
   const body: Record<string, unknown> = { items, targets }
   if (options?.source) body.source = options.source
-  const res = await fetch(`${BASE}/publish/stream`, {
+  const res = await apiFetch(`${BASE}/publish/stream`, {
     method: 'POST',
     headers: authHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
     body: JSON.stringify(body),

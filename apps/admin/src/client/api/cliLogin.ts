@@ -4,7 +4,7 @@
  * `/cli-login/<code>` and approves or denies it. Elevation codes (`gz
  * elevate`, Q12, Q17) use the same page and routes.
  */
-import { apiUrl, authHeaders } from './_request.js'
+import { apiFetch, apiUrl, authHeaders } from './_request.js'
 import { apiError, readProblem } from './client.js'
 
 export type ElevationScope = 'non-production' | 'production'
@@ -33,7 +33,7 @@ export interface CliLoginDecision {
 }
 
 async function send<T>(path: string, method: 'GET' | 'POST'): Promise<T> {
-  const res = await fetch(apiUrl(path), { method, headers: authHeaders() })
+  const res = await apiFetch(apiUrl(path), { method, headers: authHeaders() })
   if (!res.ok) throw apiError(res, await readProblem(res), 'Request failed')
   return (await res.json()) as T
 }
@@ -50,7 +50,7 @@ export function decideCliLogin(code: string, decision: 'approve' | 'deny'): Prom
 
 /** Ends an elevation now. An elevation already gone (404) counts as ended. */
 export async function endElevation(id: string): Promise<void> {
-  const res = await fetch(apiUrl(`/auth/elevations/${encodeURIComponent(id)}`), {
+  const res = await apiFetch(apiUrl(`/auth/elevations/${encodeURIComponent(id)}`), {
     method: 'DELETE',
     headers: authHeaders(),
   })
