@@ -153,12 +153,12 @@ admin: {
     region: 'us-east-1',
     // Required: the load balancer in front of the admin (or a list of them)
     albArn: 'arn:aws:elasticloadbalancing:us-east-1:111122223333:loadbalancer/app/my-admin/50dc6c495c0c9188',
-    audience: 'cognito-app-client-id', // optional but recommended
+    audience: '1example23456789', // optional but recommended: the Cognito app client id
   },
 }
 ```
 
-Every ALB in a region signs with keys from the same endpoint, so Gazetta accepts a token only when its header's `signer` is one of the `albArn` values, as AWS's documentation says to check, and only until the header's `exp`. Downloaded public keys are cached per process in a small LRU (16 keys); an ALB key never changes for a given key id, so eviction only costs a refetch.
+Every ALB in a region signs with keys from the same endpoint, so Gazetta accepts a token only when its header's `signer` is one of the `albArn` values, as AWS's documentation says to check, and only until the header's `exp`. With `audience` set, the header's `client` field, the Cognito app client id, must equal it; a token issued for another app client on the same user pool gets `401`. The ALB's payload is the user's claims from Cognito's userinfo endpoint and carries no `aud`, so Gazetta doesn't check one. Downloaded public keys are cached per process in a small LRU (16 keys); an ALB key never changes for a given key id, so eviction only costs a refetch.
 
 ### `tailscale`
 
