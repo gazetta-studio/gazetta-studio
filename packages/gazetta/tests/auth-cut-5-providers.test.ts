@@ -291,9 +291,10 @@ describe('createAwsCognitoAuthProvider (Cut 5)', () => {
       audience: 'app-client-1',
       jwksFactory,
     })
-    await expect(provider.extractPrincipal(makeReq({ 'x-amzn-oidc-data': token }))).rejects.toBeInstanceOf(
-      AuthenticationError,
-    )
+    const refused = provider.extractPrincipal(makeReq({ 'x-amzn-oidc-data': token }))
+    await expect(refused).rejects.toBeInstanceOf(AuthenticationError)
+    // Refused by the client check, not for a missing payload `aud`.
+    await expect(refused).rejects.toThrow(/another app client/)
   })
 
   it('refuses a token whose client is only in the payload aud when audience is set', async () => {
