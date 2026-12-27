@@ -48,9 +48,11 @@ export interface AwsCognitoConfig {
    */
   albArn: string | ReadonlyArray<string>
   /**
-   * Optional `aud` claim — Cognito user-pool app client id. Setting
-   * this prevents token replay across other Cognito-protected apps
-   * sharing the same user pool.
+   * Optional Cognito user-pool app client id. When set, the token
+   * header's `client` field must equal it, which stops tokens issued
+   * for another app on the same user pool. The ALB's payload is the
+   * IdP's userinfo, which carries no `aud`, so the header is the only
+   * place the client id appears.
    */
   audience?: string
   /**
@@ -202,13 +204,11 @@ export function createAwsCognitoAuthProvider(config: AwsCognitoConfig): AuthIden
       if (!token) return null
 
       let payload: CognitoClaims
-      let header: { signer?: unknown; exp?: unknown }
+      let header: { signer?: unknown; exp?: unknown; client?: unknown }
       try {
-        const result = await jwtVerify<CognitoClaims>(token, jwks, {
-          audience: config.audience,
-        })
+        const result = await jwtVerify<CognitoClaims>(token, jwks)
         payload = result.payload
-        header = result.protectedHeader as { signer?: unknown; exp?: unknown }
+        header = result.protectedHeader as { signer?: unknown; exp?: unknown; client?: unknown }
       } catch (err) {
         // The key resolver's own refusals already name their check.
         if (err instanceof AuthenticationError) throw err
@@ -220,6 +220,9 @@ export function createAwsCognitoAuthProvider(config: AwsCognitoConfig): AuthIden
       }
       if (typeof header.exp !== 'number' || header.exp <= Math.floor(Date.now() / 1000)) {
         throw new AuthenticationError('AWS Cognito JWT has expired')
+      }
+      if (config.audience !== undefined && header.client !== config.audience) {
+        throw new AuthenticationError('AWS Cognito JWT was issued for another app client (audience)')
       }
 
       const id = payload.sub ?? payload.username

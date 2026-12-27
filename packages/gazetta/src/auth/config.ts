@@ -259,7 +259,7 @@ const awsCognitoAuthSchema = z
      * endpoint is shared by every ALB in the region.
      */
     albArn: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
-    /** Optional aud claim — Cognito user-pool app client id. */
+    /** Optional Cognito app client id, checked against the token header's `client`. */
     audience: z.string().optional(),
     roles: z.record(z.string(), roleSchema).optional(),
     /**
