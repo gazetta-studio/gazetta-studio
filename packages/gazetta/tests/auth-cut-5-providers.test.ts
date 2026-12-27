@@ -254,6 +254,72 @@ describe('createAwsCognitoAuthProvider (Cut 5)', () => {
     )
   })
 
+  // The ALB's token carries the Cognito app client id in the header's
+  // `client` field; the payload is the IdP userinfo, which has no `aud`.
+  async function albShapedToken(privateKey: CryptoKey, client: string) {
+    return new SignJWT({ sub: 'cognito-user-1', email: 'bob@example.com', username: 'bob' })
+      .setProtectedHeader({
+        alg: 'RS256',
+        kid: 'k1',
+        signer: ALB_ARN,
+        iss: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool',
+        client,
+        exp: inFiveMinutes(),
+      })
+      .sign(privateKey)
+  }
+
+  it('accepts an ALB-shaped token when audience matches the header client', async () => {
+    const { privateKey, jwksFactory } = await setup()
+    const token = await albShapedToken(privateKey, 'app-client-1')
+    const provider = createAwsCognitoAuthProvider({
+      region: 'us-east-1',
+      albArn: ALB_ARN,
+      audience: 'app-client-1',
+      jwksFactory,
+    })
+    const principal = await provider.extractPrincipal(makeReq({ 'x-amzn-oidc-data': token }))
+    expect(principal!.id).toBe('cognito-user-1')
+  })
+
+  it('refuses an ALB-shaped token whose header client is another app client', async () => {
+    const { privateKey, jwksFactory } = await setup()
+    const token = await albShapedToken(privateKey, 'other-client')
+    const provider = createAwsCognitoAuthProvider({
+      region: 'us-east-1',
+      albArn: ALB_ARN,
+      audience: 'app-client-1',
+      jwksFactory,
+    })
+    await expect(provider.extractPrincipal(makeReq({ 'x-amzn-oidc-data': token }))).rejects.toBeInstanceOf(
+      AuthenticationError,
+    )
+  })
+
+  it('refuses a token whose client is only in the payload aud when audience is set', async () => {
+    const { privateKey, jwksFactory } = await setup()
+    const token = await new SignJWT({ sub: 'u', aud: 'app-client-1' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1', signer: ALB_ARN, exp: inFiveMinutes() })
+      .sign(privateKey)
+    const provider = createAwsCognitoAuthProvider({
+      region: 'us-east-1',
+      albArn: ALB_ARN,
+      audience: 'app-client-1',
+      jwksFactory,
+    })
+    await expect(provider.extractPrincipal(makeReq({ 'x-amzn-oidc-data': token }))).rejects.toBeInstanceOf(
+      AuthenticationError,
+    )
+  })
+
+  it('ignores the header client when audience is not set', async () => {
+    const { privateKey, jwksFactory } = await setup()
+    const token = await albShapedToken(privateKey, 'any-client')
+    const provider = createAwsCognitoAuthProvider({ region: 'us-east-1', albArn: ALB_ARN, jwksFactory })
+    const principal = await provider.extractPrincipal(makeReq({ 'x-amzn-oidc-data': token }))
+    expect(principal!.id).toBe('cognito-user-1')
+  })
+
   it('rejects garbage token', async () => {
     const { jwksFactory } = await setup()
     const provider = createAwsCognitoAuthProvider({ region: 'us-east-1', albArn: ALB_ARN, jwksFactory })
