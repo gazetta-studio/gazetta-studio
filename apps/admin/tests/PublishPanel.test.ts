@@ -523,6 +523,84 @@ describe('PublishPanel', () => {
       expect(qText('publish-result-staging')).toContain('3 files')
       expect(qExists('publish-result-undo-staging')).toBe(true)
     })
+
+    it('names the items that did not publish when some items of a target fail', async () => {
+      installTargets(
+        [
+          {
+            name: 'local',
+            environment: 'local',
+            type: 'static',
+            editable: true,
+            altText: { available: false, auto: false },
+          },
+          {
+            name: 'staging',
+            environment: 'staging',
+            type: 'static',
+            editable: false,
+            altText: { available: false, auto: false },
+          },
+        ],
+        'local',
+      )
+      const publishStream = vi.fn(
+        async (): Promise<PublishResult[]> => [
+          {
+            target: 'staging',
+            success: true,
+            copiedFiles: 3,
+            failedItems: [{ item: 'pages/broken', reason: 'Template "no-such-template" not found' }],
+          },
+        ],
+      )
+      const w = await mountPanel({ publishApi: fakePublishApi({ publishStream }), initialDestination: 'staging' })
+      await flushMicrotasks()
+      await pickItems(w, ['pages/home', 'pages/broken'])
+
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(qText('publish-result-staging')).toContain("3 files · 1 didn't publish")
+      expect(qExists('publish-result-failed-staging')).toBe(true)
+      expect(qText('publish-result-failed-staging')).toContain('pages/broken')
+      expect(qText('publish-result-failed-staging')).toContain('Template "no-such-template" not found')
+    })
+
+    it('shows no failed-items list when every item published', async () => {
+      installTargets(
+        [
+          {
+            name: 'local',
+            environment: 'local',
+            type: 'static',
+            editable: true,
+            altText: { available: false, auto: false },
+          },
+          {
+            name: 'staging',
+            environment: 'staging',
+            type: 'static',
+            editable: false,
+            altText: { available: false, auto: false },
+          },
+        ],
+        'local',
+      )
+      const publishStream = vi.fn(
+        async (): Promise<PublishResult[]> => [{ target: 'staging', success: true, copiedFiles: 3 }],
+      )
+      const w = await mountPanel({ publishApi: fakePublishApi({ publishStream }), initialDestination: 'staging' })
+      await flushMicrotasks()
+      await pickItems(w, ['pages/home'])
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(qText('publish-result-staging')).not.toContain("didn't publish")
+      expect(qExists('publish-result-failed-staging')).toBe(false)
+    })
   })
 
   describe('production confirmation', () => {
