@@ -568,6 +568,50 @@ describe('PublishPanel', () => {
       expect(qText('publish-result-failed-staging')).toContain('Template "no-such-template" not found')
     })
 
+    it('lists items held back because their asset went away (#1632)', async () => {
+      installTargets(
+        [
+          {
+            name: 'local',
+            environment: 'local',
+            type: 'static',
+            editable: true,
+            altText: { available: false, auto: false },
+          },
+          {
+            name: 'staging',
+            environment: 'staging',
+            type: 'static',
+            editable: false,
+            altText: { available: false, auto: false },
+          },
+        ],
+        'local',
+      )
+      const publishStream = vi.fn(
+        async (): Promise<PublishResult[]> => [
+          {
+            target: 'staging',
+            success: true,
+            copiedFiles: 2,
+            notPublished: [
+              { item: 'pages/about', assets: ['hero'], reason: 'Its asset hero was removed during the publish' },
+            ],
+          },
+        ],
+      )
+      const w = await mountPanel({ publishApi: fakePublishApi({ publishStream }), initialDestination: 'staging' })
+      await flushMicrotasks()
+      await pickItems(w, ['pages/home', 'pages/about'])
+      ;(q('[data-testid="publish-panel-confirm"]') as HTMLElement).click()
+      await flushMicrotasks()
+      await flushMicrotasks()
+
+      expect(qText('publish-result-staging')).toContain("2 files · 1 didn't publish")
+      expect(qText('publish-result-failed-staging')).toContain('pages/about')
+      expect(qText('publish-result-failed-staging')).toContain('Its asset hero was removed during the publish')
+    })
+
     it('shows no failed-items list when every item published', async () => {
       installTargets(
         [

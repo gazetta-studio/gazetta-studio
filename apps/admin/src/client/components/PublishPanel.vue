@@ -127,6 +127,10 @@ const publishing = ref(false)
 const confirming = ref(false)
 const progress = ref(new Map<string, TargetProgress>())
 const results = ref<PublishResult[] | null>(null)
+/** Items a successful target didn't publish: failed renders and items held back (#1632). */
+function didntPublish(r: PublishResult): { item: string; reason: string }[] {
+  return [...(r.failedItems ?? []), ...(r.notPublished ?? [])]
+}
 const publishError = ref<string | null>(null)
 const invalidTemplates = ref<{ name: string; errors: string[] }[]>([])
 /** Destinations whose Undo was clicked — keeps the button latched
@@ -681,11 +685,11 @@ function envClass(env: string | undefined): string {
       <div v-if="results" class="publish-results" data-testid="publish-results">
         <template v-for="r in results" :key="r.target">
         <div class="publish-result"
-          :class="{ success: r.success && !r.failedItems?.length, warn: r.success && r.failedItems?.length, error: !r.success }"
+          :class="{ success: r.success && !didntPublish(r).length, warn: r.success && didntPublish(r).length, error: !r.success }"
           :data-testid="`publish-result-${r.target}`">
-          <component :is="!r.success ? CircleAlert : r.failedItems?.length ? TriangleAlert : CircleCheck" class="panel-icon" aria-hidden="true" />
+          <component :is="!r.success ? CircleAlert : didntPublish(r).length ? TriangleAlert : CircleCheck" class="panel-icon" aria-hidden="true" />
           <span class="result-target">{{ r.target }}</span>
-          <span v-if="r.success" class="result-detail">{{ r.copiedFiles }} files<template v-if="r.failedItems?.length"> · {{ r.failedItems.length }} didn't publish</template></span>
+          <span v-if="r.success" class="result-detail">{{ r.copiedFiles }} files<template v-if="didntPublish(r).length"> · {{ didntPublish(r).length }} didn't publish</template></span>
           <span v-else class="result-detail">{{ r.error }}</span>
           <!-- Undo affordance — rolls the destination back to the pre-
                publish state. Only shown on success; disabled once
@@ -700,8 +704,8 @@ function envClass(env: string | undefined): string {
             {{ undoneTargets.has(r.target) ? 'Undone' : 'Undo' }}
           </button>
         </div>
-        <ul v-if="r.failedItems?.length" class="result-failed" :data-testid="`publish-result-failed-${r.target}`">
-          <li v-for="f in r.failedItems" :key="f.item">
+        <ul v-if="didntPublish(r).length" class="result-failed" :data-testid="`publish-result-failed-${r.target}`">
+          <li v-for="f in didntPublish(r)" :key="f.item">
             <span class="result-failed-item">{{ f.item }}</span>: {{ f.reason }}
           </li>
         </ul>
