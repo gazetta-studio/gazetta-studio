@@ -679,12 +679,13 @@ function envClass(env: string | undefined): string {
 
       <!-- Results -->
       <div v-if="results" class="publish-results" data-testid="publish-results">
-        <div v-for="r in results" :key="r.target" class="publish-result"
-          :class="{ success: r.success, error: !r.success }"
+        <template v-for="r in results" :key="r.target">
+        <div class="publish-result"
+          :class="{ success: r.success && !r.failedItems?.length, warn: r.success && r.failedItems?.length, error: !r.success }"
           :data-testid="`publish-result-${r.target}`">
-          <component :is="r.success ? CircleCheck : CircleAlert" class="panel-icon" aria-hidden="true" />
+          <component :is="!r.success ? CircleAlert : r.failedItems?.length ? TriangleAlert : CircleCheck" class="panel-icon" aria-hidden="true" />
           <span class="result-target">{{ r.target }}</span>
-          <span v-if="r.success" class="result-detail">{{ r.copiedFiles }} files</span>
+          <span v-if="r.success" class="result-detail">{{ r.copiedFiles }} files<template v-if="r.failedItems?.length"> · {{ r.failedItems.length }} didn't publish</template></span>
           <span v-else class="result-detail">{{ r.error }}</span>
           <!-- Undo affordance — rolls the destination back to the pre-
                publish state. Only shown on success; disabled once
@@ -699,6 +700,12 @@ function envClass(env: string | undefined): string {
             {{ undoneTargets.has(r.target) ? 'Undone' : 'Undo' }}
           </button>
         </div>
+        <ul v-if="r.failedItems?.length" class="result-failed" :data-testid="`publish-result-failed-${r.target}`">
+          <li v-for="f in r.failedItems" :key="f.item">
+            <span class="result-failed-item">{{ f.item }}</span>: {{ f.reason }}
+          </li>
+        </ul>
+        </template>
       </div>
     </div>
 
@@ -984,6 +991,9 @@ function envClass(env: string | undefined): string {
 .publish-result { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; border-radius: var(--radius-md); }
 .publish-result.success { background: var(--color-success-bg); color: var(--color-success-fg); }
 .publish-result.error { background: var(--color-danger-bg); color: var(--color-danger-fg); }
+.publish-result.warn { background: var(--color-warning-bg); color: var(--color-warning-fg); }
+.result-failed { margin: 0; padding-inline-start: 1.75rem; font-size: 0.85rem; color: var(--color-fg); }
+.result-failed-item { font-family: var(--font-mono); }
 .result-target { font-weight: 600; }
 .result-detail { margin-left: auto; font-size: 0.875rem; opacity: 0.8; }
 .result-undo {
