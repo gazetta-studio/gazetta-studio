@@ -376,7 +376,7 @@ hreflang pairs are bidirectional and that target URLs return 200.
 
 #### Current code alignment
 
-- Per-domain sitemaps link only to pages the other targets hold, read from their sidecars, and every per-domain target of a publish run gets its sitemap written again once the run's targets have all published (`publish-sitemap.ts`, #1431). A target outside the run is read but not rewritten, so its sitemap gains a new link on its next publish.
+- Per-domain sitemaps link only to pages the other targets hold, read from their sidecars (`publish-sitemap.ts`, #1431). When a publish run reaches two or more per-domain targets, their sitemaps are written again once the run's targets have all published; a run with one per-domain target writes its sitemap only during its publish. A target outside the run is read but not rewritten, so its sitemap gains a new link on its next publish.
 - Subpath targets still carry hreflang in their sitemap, linking only to the versions they hold: publish writes no hreflang into the `<head>` (`SeoContext.hreflangAlternates` has no caller since `publish-locale.ts` was deleted), so dropping the sitemap copy would leave them with none.
 
 #### Mixed strategy

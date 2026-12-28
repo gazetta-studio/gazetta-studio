@@ -736,6 +736,7 @@ export function publishRoutes(
     // Targets this run published to, for the per-domain sitemap refresh
     // after the loop (#1431).
     const published: import('../../publish-target.js').CrossDomainSitemapRun[] = []
+    const sitemapListings = (await import('../../publish-target.js')).createSidecarListings()
     for (const targetName of targetNames) {
       const targetStorage = t.get(targetName)!
       const config = getTargetConfig(targetName)
@@ -818,6 +819,7 @@ export function publishRoutes(
           purgeScope: targetItems.some(i => i.startsWith('fragments/')) ? 'all' : 'items',
           requester,
           peerStorages: t,
+          sitemapListings,
           onProgress: ev => {
             if (ev.kind === 'item-done') {
               const label =
@@ -866,7 +868,7 @@ export function publishRoutes(
           throw new Error(tr.failureReason ?? 'all items failed')
         }
         totalFiles += tr?.filesWritten ?? 0
-        published.push({ targetName, targetStorage, itemRefs, removed: shared.removed })
+        published.push({ targetName, targetStorage, itemRefs: shared.publishedRefs, removed: shared.removed })
 
         // Drain queued progress events from the publishRun callback.
         for (const ev of progressQueue) yield ev
@@ -958,6 +960,7 @@ export function publishRoutes(
       site,
       runs: published,
       peerStorages: t,
+      listings: sitemapListings,
     }).catch(err => {
       console.warn(`    sitemap refresh failed: ${err instanceof Error ? err.message : String(err)}`)
     })
