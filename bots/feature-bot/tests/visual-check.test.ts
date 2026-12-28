@@ -165,6 +165,22 @@ describe('prepareVisualCheck', () => {
     expect(built).toBe(0)
   })
 
+  it("is skipped, not 'none', when the cut's changed files couldn't be listed (#1411)", async () => {
+    let built = 0
+    const r = await prepareVisualCheck(
+      { cwd: REPO_ROOT, changedFiles: null, issueNumber: 1, attempt: 1 },
+      {
+        exists,
+        startStorybook: async () => {
+          built++
+          return served()
+        },
+      },
+    )
+    expect(r).toEqual({ kind: 'skipped', reason: "couldn't list the cut's changed files" })
+    expect(built).toBe(0)
+  })
+
   it('is skipped, so the review runs without it, when the Storybook build fails', async () => {
     const r = await prepareVisualCheck(
       { cwd: REPO_ROOT, changedFiles: storyChange, issueNumber: 1, attempt: 1 },
