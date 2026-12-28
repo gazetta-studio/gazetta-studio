@@ -146,6 +146,8 @@ export async function renderPageWithEsi(pageName: string, ctx: PageRenderContext
 
   for (let i = 0; i < resolved.children.length; i++) {
     const childEntry = localePage.components![i]
+    // resolvePage has already refused any string entry without `@`, so
+    // `startsWith('@')` only tells fragments from inline components.
     const isFragment = typeof childEntry === 'string' && childEntry.startsWith('@')
 
     if (isFragment) {
@@ -193,7 +195,9 @@ export async function renderPageWithEsi(pageName: string, ctx: PageRenderContext
     pageJsLink = `<script type="module" src="/${jsPath}"></script>`
   }
 
-  // SEO tags (renderer dedupes against template head)
+  // SEO tags (renderer dedupes against template head). SEO only checks
+  // it with `.includes` for whole attributes, so the separator can't
+  // change the result; the head itself is built from localHeadParts below.
   const templateHead = localHeadParts.join('\n')
   const seoHead = resolveSeoTags({
     metadata: localePage.metadata,
