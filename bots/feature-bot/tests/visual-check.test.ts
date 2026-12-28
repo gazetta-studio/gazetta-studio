@@ -45,7 +45,11 @@ describe('planShots', () => {
   ]
 
   it('plans one shot per story of the affected files, named as release assets', () => {
-    const shots = planShots(index, [`${C}/Banner.stories.ts`], { baseUrl: 'http://sb', issueNumber: 535, outDir: '/t' })
+    const { shots } = planShots(index, [`${C}/Banner.stories.ts`], {
+      baseUrl: 'http://sb',
+      issueNumber: 535,
+      outDir: '/t',
+    })
     expect(shots).toEqual([
       {
         storyId: 'banner--error',
@@ -58,10 +62,22 @@ describe('planShots', () => {
     ])
   })
 
-  it('caps the number of shots', () => {
-    expect(
-      planShots(index, [`${C}/Banner.stories.ts`], { baseUrl: 'x', issueNumber: 1, outDir: '/t', max: 1 }),
-    ).toHaveLength(1)
+  it('caps the number of shots and lists the stories left out', () => {
+    const plan = planShots(index, [`${C}/Banner.stories.ts`], { baseUrl: 'x', issueNumber: 1, outDir: '/t', max: 1 })
+    expect(plan.shots.map(s => s.storyId)).toEqual(['banner--error'])
+    expect(plan.notCaptured).toEqual(['banner--info'])
+  })
+
+  it('keeps 40 shots by default and returns the ids beyond the cap', () => {
+    const many = Array.from({ length: 45 }, (_, i) => ({
+      id: `banner--s${i}`,
+      title: 'B',
+      name: `S${i}`,
+      importPath: `${C}/Banner.stories.ts`,
+    }))
+    const plan = planShots(many, [`${C}/Banner.stories.ts`], { baseUrl: 'x', issueNumber: 1, outDir: '/t' })
+    expect(plan.shots).toHaveLength(40)
+    expect(plan.notCaptured).toEqual(['banner--s40', 'banner--s41', 'banner--s42', 'banner--s43', 'banner--s44'])
   })
 })
 
@@ -210,6 +226,7 @@ const ready: VisualCheck = {
   kind: 'ready',
   storybookUrl: 'http://127.0.0.1:9',
   failures: [],
+  notCaptured: [],
   stop: async () => {},
   shots: [
     { storyId: 'banner--error', component: 'banner', state: 'error', url: 'u1', path: '/t/cut-7-banner-error.png' },
@@ -230,6 +247,14 @@ describe('reviewerVisualInputs', () => {
     expect(text).toMatch(/^VISUAL_CHECK=ready$/m)
     expect(text).toMatch(/^STORYBOOK_URL=http:\/\/127\.0\.0\.1:9$/m)
     expect(text).toContain('- banner--error: /t/cut-7-banner-error.png  (u1)')
+    expect(text).not.toContain('SCREENSHOTS_NOT_TAKEN')
+  })
+
+  it('lists the stories the cap left out', () => {
+    const text = reviewerVisualInputs({ ...ready, notCaptured: ['banner--s40', 'banner--s41'] } as VisualCheck)
+    expect(text).toMatch(/^SCREENSHOTS_NOT_TAKEN=$/m)
+    expect(text).toContain('- banner--s40')
+    expect(text).toContain('- banner--s41')
   })
 
   it.each([
