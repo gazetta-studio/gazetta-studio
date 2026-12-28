@@ -115,6 +115,11 @@ describe('renderPageWithEsi — pure fn', () => {
 })
 
 describe('renderPageStatic — pure fn', () => {
+  it('throws with the page name when the page is missing', async () => {
+    const site = await loadStarterSite()
+    await expect(renderPageStatic('does-not-exist', { site })).rejects.toThrow('Page "does-not-exist" not found')
+  })
+
   it('throws on archived page', async () => {
     const site = await loadStarterSite()
     site.pages.set('archived-test', { ...site.pages.get('home')!, archived: true })
