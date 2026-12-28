@@ -377,7 +377,14 @@ hreflang pairs are bidirectional and that target URLs return 200.
 #### Current code alignment
 
 - Per-domain sitemaps link only to pages the other targets hold, read from their sidecars (`publish-sitemap.ts`, #1431). When a publish run reaches two or more per-domain targets, their sitemaps are written again once the run's targets have all published; a run with one per-domain target writes its sitemap only during its publish. A target outside the run is read but not rewritten, so its sitemap gains a new link on its next publish.
-- Subpath targets still carry hreflang in their sitemap, linking only to the versions they hold: publish writes no hreflang into the `<head>` (`SeoContext.hreflangAlternates` has no caller since `publish-locale.ts` was deleted), so dropping the sitemap copy would leave them with none.
+- Subpath targets still carry hreflang in their sitemap, linking only to the versions they hold: publish writes no hreflang into the `<head>` (`SeoContext.hreflangAlternates` has no caller since `publish-locale.ts` was deleted), so dropping the sitemap copy would leave them with none. The `<head>` hreflang comes back in [#2108](https://github.com/gazetta-studio/gazetta-studio/issues/2108), and the sitemap copy goes after that.
+
+  Decided: maintainer, 2026-12-28 (#2107)
+
+  | Rejected | Why |
+  |---|---|
+  | Restore the `<head>` hreflang in #2107 and drop the sitemap copy there | A bigger PR, and every page republishes once, delaying the per-domain fix |
+  | Keep the sitemap copy for subpath targets for good | The design puts their hreflang in each page's `<head>` |
 
 #### Mixed strategy
 
