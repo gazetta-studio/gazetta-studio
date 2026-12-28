@@ -79,6 +79,7 @@ import type { PublishRequestRecord } from './review/publish-requests.js'
 import type { Principal } from './auth/index.js'
 
 export type { PublishRemovalRef } from './publish-remove.js'
+export { refreshCrossDomainSitemaps, isPerDomainTarget, type CrossDomainSitemapRun } from './publish-sitemap.js'
 
 /** How wide the post-publish CDN purge goes. Callers decide; the
  * function never inspects who called. */
@@ -136,6 +137,12 @@ export interface PublishToTargetInput {
    * continues). Callers format their own warning line.
    */
   readonly onHistoryError?: (message: string) => void
+  /**
+   * Other targets' storages. A per-domain target's sitemap links to a
+   * page on another target only when that target holds it (#1431); a
+   * target missing here isn't linked.
+   */
+  readonly peerStorages?: ReadonlyMap<string, StorageProvider>
 }
 
 /** Purge outcome, reported for the caller to format in its own output
@@ -450,104 +457,22 @@ export async function publishToTarget(input: PublishToTargetInput): Promise<Publ
   }
   const siteUrl = targetConfig?.siteUrl
   if (siteUrl) {
-    const { listSidecars } = await import('./sidecars.js')
-    const { generateSitemap } = await import('./sitemap.js')
+    const { writeTargetSitemap } = await import('./publish-sitemap.js')
     const { generateRobotsTxt } = await import('./robots.js')
-    const targetPageSidecars = await listSidecars(targetStorage, 'pages')
-    // The listing can still return just-deleted sidecars (R2 list
-    // consistency); a removed page must not reach the sitemap.
-    for (const ref of removed) {
-      if (ref.kind !== 'page') continue
-      if (ref.locale) {
-        targetPageSidecars.delete(`${ref.name}:${ref.locale.toLowerCase()}`)
-      } else {
-        for (const key of [...targetPageSidecars.keys()]) {
-          if (key === ref.name || key.startsWith(`${ref.name}:`)) targetPageSidecars.delete(key)
-        }
-      }
-    }
-
-    // Merge source-side knowledge for the items published in THIS RUN
-    // only: listSidecars may miss just-written entries on R2 due to
-    // eventual list-after-write consistency, but a page the target
-    // never received must not reach the sitemap (a partial publish
-    // would point at 404s, #1430 review). The CLI publishes every
-    // page, so its sitemap is unchanged.
-    const now = new Date().toISOString()
-    for (const ref of itemRefs) {
-      if (ref.kind !== 'page') continue
-      const key = ref.locale ? `${ref.name}:${ref.locale}` : ref.name
-      if (targetPageSidecars.has(key)) continue
-      const metadata = ref.locale
-        ? site.pageLocales.get(ref.name)?.locales.get(ref.locale)?.metadata
-        : site.pages.get(ref.name)?.metadata
-      targetPageSidecars.set(key, {
-        hash: '',
-        pub: { lastPublished: now, noindex: !!metadata?.robots?.includes('noindex') },
-      })
-    }
-
-    const { resolveSiteLocales, resolveTargetLocales, defaultLocaleFor, localeRoutePrefix } = await import(
-      './locale.js'
-    )
-    const { resolveTargetLanguages, versionRoutePrefix } = await import('./target-locales.js')
-
-    // hreflang groups - subpath alternates on this target plus
-    // cross-domain alternates from other configured targets, each at the
-    // route its target's language rules give (#1146).
-    const resolvedLoc = resolveSiteLocales(siteManifest)
-    const defLoc = defaultLocaleFor(siteManifest)
-    const hreflangGroups = new Map<string, { locale: string; url: string }[]>()
-    if (resolvedLoc) {
-      const allTargets = siteManifest.targets ?? {}
-      const thisTarget = (targetConfig && resolveTargetLocales(targetConfig, siteManifest)) || resolvedLoc
-      for (const [pageName, page] of site.pages) {
-        if (pageName.includes('[')) continue
-        const alternates: { locale: string; url: string }[] = []
-        if (thisTarget.supported.length > 1) {
-          for (const loc of thisTarget.supported) {
-            const prefix = localeRoutePrefix(loc, thisTarget)
-            const route = page.route === '/' ? prefix || '/' : `${prefix}${page.route}`
-            alternates.push({ locale: loc, url: `${siteUrl}${route}` })
-          }
-        } else {
-          alternates.push({ locale: thisTarget.supported[0] ?? defLoc, url: `${siteUrl}${page.route}` })
-        }
-        for (const [otherName, otherConfig] of Object.entries(allTargets)) {
-          if (otherName === targetName) continue
-          if (!otherConfig.siteUrl) continue
-          const other = resolveTargetLocales(otherConfig, siteManifest) ?? resolvedLoc
-          for (const loc of other.supported) {
-            if (alternates.some(a => a.locale === loc)) continue
-            const prefix = localeRoutePrefix(loc, other)
-            const route = page.route === '/' ? prefix || '/' : `${prefix}${page.route}`
-            alternates.push({ locale: loc, url: `${otherConfig.siteUrl}${route}` })
-          }
-        }
-        if (alternates.length > 1) {
-          hreflangGroups.set(pageName, alternates)
-        }
-      }
-    }
-
-    const languages = resolveTargetLanguages(siteManifest, targetConfig)
-    const sitemapXml = generateSitemap({
-      siteUrl,
-      pages: targetPageSidecars,
-      systemPages: site.manifest.systemPages,
-      hreflangGroups: hreflangGroups.size > 0 ? hreflangGroups : undefined,
-      defaultLocale: defLoc,
-      routePrefix: locale => versionRoutePrefix(languages, locale ?? undefined),
+    // Sitemap hreflang links only to versions a target holds, here and on
+    // the other targets (design-i18n.md, #1431).
+    const sitemap = await writeTargetSitemap({
+      targetName,
+      targetStorage,
+      targetConfig,
+      siteManifest,
+      site,
+      itemRefs,
+      removed,
+      peerStorages: input.peerStorages,
     })
-    if (sitemapXml) {
-      await targetStorage.writeFile('sitemap.xml', sitemapXml)
-      generatedFiles.push('sitemap.xml')
-    } else if (await targetStorage.exists('sitemap.xml')) {
-      // No URL content: delete a previously published sitemap rather
-      // than leaving it live (design-publish-undo.md Q4).
-      await targetStorage.rm('sitemap.xml')
-      deletedFiles.push('sitemap.xml')
-    }
+    if (sitemap === 'written') generatedFiles.push('sitemap.xml')
+    else if (sitemap === 'deleted') deletedFiles.push('sitemap.xml')
 
     // robots.txt only at the domain root - Google ignores it at
     // subpaths. A source robots.txt takes precedence, as before.

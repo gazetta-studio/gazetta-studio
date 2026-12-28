@@ -716,6 +716,16 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
   let failedItems = 0
   const failedTargets: string[] = []
   const purgeReports: { name: string; outcome: import('../publish-target.js').PurgeOutcome }[] = []
+  // Other targets' storages, read for a per-domain target's sitemap
+  // hreflang (#1431). Targets outside this run are read without init,
+  // so a publish never creates another target's bucket; one that can't
+  // be read is just not linked.
+  const peerStorages = new Map(
+    Object.entries(siteYaml.targets)
+      .filter(([, config]) => config.siteUrl)
+      .map(([n, config]) => [n, targets.get(n) ?? config.storage] as const),
+  )
+  const publishedRuns: import('../publish-target.js').CrossDomainSitemapRun[] = []
   for (const name of targetNames) {
     const targetStorage = targets.get(name)
     if (!targetStorage) {
@@ -830,6 +840,7 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
       templateInfos,
       purgeScope: 'all',
       force: opts.force,
+      peerStorages,
       onProgress: ev => {
         if (ev.kind === 'item-done') {
           if (ev.result.ok) {
@@ -866,6 +877,8 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
       if (tr.failed) {
         console.error(`    ${c.red('✗')} target failed: ${tr.failureReason ?? 'all items failed'}`)
         failedTargets.push(name)
+      } else {
+        publishedRuns.push({ targetName: name, targetStorage, itemRefs })
       }
     }
     purgeReports.push({ name, outcome: shared.purge })
@@ -894,6 +907,13 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
     const removedMsg = totalRemoved > 0 ? c.dim(` (${totalRemoved} old files cleaned)`) : ''
     console.log(`\n  ${c.green('✓')} ${c.bold(name)}: ${totalFiles} files published${removedMsg}\n`)
   }
+
+  // Per-domain targets published before their peers link to them only
+  // now (design-i18n.md "Post-publish sitemap generation", #1431).
+  const { refreshCrossDomainSitemaps } = await import('../publish-target.js')
+  await refreshCrossDomainSitemaps({ siteManifest: manifest, site, runs: publishedRuns, peerStorages }).catch(err => {
+    console.warn(`  sitemap refresh failed: ${err instanceof Error ? err.message : String(err)}`)
+  })
 
   // CDN purge outcomes, one line per target after the loop as before.
   // The purge itself ran inside the shared function (#1426); the CLI
