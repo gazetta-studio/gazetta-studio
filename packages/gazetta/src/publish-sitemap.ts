@@ -41,6 +41,59 @@ export interface WriteTargetSitemapInput {
   readonly peerStorages?: ReadonlyMap<string, StorageProvider>
   /** Pages this run published to other targets, merged into their listings. */
   readonly peerItemRefs?: ReadonlyMap<string, readonly PublishItemRef[]>
+  /** Pages this run removed from other targets, dropped from their listings. */
+  readonly peerRemoved?: ReadonlyMap<string, readonly PublishRemovalRef[]>
+  /**
+   * The run's sidecar listings, by target name. Without one, every
+   * storage is listed again.
+   */
+  readonly listings?: SidecarListings
+  /**
+   * `cached`: reuse the target's listing from `listings` (the refresh,
+   * after the target published). `fresh` (default): list it again and
+   * keep the new listing for later readers.
+   */
+  readonly ownListing?: 'fresh' | 'cached'
+}
+
+/**
+ * Sidecar listings taken during one publish run, by target name, so each
+ * target's storage is listed once before it publishes (as a peer) and
+ * once after, not once per sitemap that reads it (5,000-page envelope).
+ */
+export type SidecarListings = Map<string, Promise<ReadonlyMap<string, SidecarState>>>
+
+export function createSidecarListings(): SidecarListings {
+  return new Map()
+}
+
+/** A copy of the target's page listing, from `listings` when it has one. */
+async function listedPages(
+  listings: SidecarListings,
+  targetName: string,
+  storage: StorageProvider,
+  fresh: boolean,
+): Promise<Map<string, SidecarState>> {
+  let listing = fresh ? undefined : listings.get(targetName)
+  if (!listing) {
+    listing = listSidecars(storage, 'pages')
+    listings.set(targetName, listing)
+  }
+  return new Map(await listing)
+}
+
+/** Drops removed pages from a listing, which can still return just-deleted sidecars (R2 list consistency). */
+function dropRemoved(pages: Map<string, SidecarState>, removed: readonly PublishRemovalRef[]): void {
+  for (const ref of removed) {
+    if (ref.kind !== 'page') continue
+    if (ref.locale) {
+      pages.delete(`${ref.name}:${normalizeLocale(ref.locale)}`)
+    } else {
+      for (const key of [...pages.keys()]) {
+        if (key === ref.name || key.startsWith(`${ref.name}:`)) pages.delete(key)
+      }
+    }
+  }
 }
 
 /** A target serving one language: its sitemap carries the cross-domain hreflang. */
@@ -66,19 +119,10 @@ function refKey(ref: PublishItemRef): string {
 export async function writeTargetSitemap(input: WriteTargetSitemapInput): Promise<'written' | 'deleted' | 'none'> {
   const { targetStorage, targetConfig, siteManifest, site } = input
   const siteUrl = targetConfig.siteUrl!
-  const pages = await listSidecars(targetStorage, 'pages')
-  // The listing can still return just-deleted sidecars (R2 list
-  // consistency); a removed page must not reach the sitemap.
-  for (const ref of input.removed ?? []) {
-    if (ref.kind !== 'page') continue
-    if (ref.locale) {
-      pages.delete(`${ref.name}:${ref.locale.toLowerCase()}`)
-    } else {
-      for (const key of [...pages.keys()]) {
-        if (key === ref.name || key.startsWith(`${ref.name}:`)) pages.delete(key)
-      }
-    }
-  }
+  const listings = input.listings ?? createSidecarListings()
+  const pages = await listedPages(listings, input.targetName, targetStorage, input.ownListing !== 'cached')
+  // A removed page must not reach the sitemap.
+  dropRemoved(pages, input.removed ?? [])
   // Merge the items published in THIS RUN only: the listing may miss
   // just-written entries on R2, but a page the target never received must
   // not reach the sitemap (a partial publish would point at 404s).
@@ -94,7 +138,7 @@ export async function writeTargetSitemap(input: WriteTargetSitemapInput): Promis
   }
 
   const defLoc = defaultLocaleFor(siteManifest)
-  const hreflangGroups = await hreflangGroupsFor(input, siteUrl, pages)
+  const hreflangGroups = await hreflangGroupsFor(input, listings, siteUrl, pages)
 
   const languages = resolveTargetLanguages(siteManifest, targetConfig)
   const xml = generateSitemap({
@@ -121,6 +165,7 @@ export async function writeTargetSitemap(input: WriteTargetSitemapInput): Promis
 /** hreflang per page: the versions this target holds, plus each other target's that holds the page. */
 async function hreflangGroupsFor(
   input: WriteTargetSitemapInput,
+  listings: SidecarListings,
   siteUrl: string,
   ownPages: ReadonlyMap<string, SidecarState>,
 ): Promise<Map<string, { locale: string; url: string }[]>> {
@@ -140,7 +185,8 @@ async function hreflangGroupsFor(
       if (name === targetName || !config.siteUrl) continue
       const storage = input.peerStorages?.get(name)
       if (!storage) continue
-      const held = await listSidecars(storage, 'pages')
+      const held = await listedPages(listings, name, storage, false)
+      dropRemoved(held, input.peerRemoved?.get(name) ?? [])
       for (const ref of input.peerItemRefs?.get(name) ?? []) {
         if (ref.kind === 'page' && !held.has(refKey(ref))) held.set(refKey(ref), { hash: '', pub: null })
       }
@@ -169,6 +215,7 @@ async function hreflangGroupsFor(
 export interface CrossDomainSitemapRun {
   readonly targetName: string
   readonly targetStorage: StorageProvider
+  /** The pages the run published there: publishToTarget's `publishedRefs`, not the refs it was asked for. */
   readonly itemRefs: readonly PublishItemRef[]
   readonly removed?: readonly PublishRemovalRef[]
 }
@@ -180,6 +227,8 @@ export interface RefreshCrossDomainSitemapsInput {
   readonly runs: readonly CrossDomainSitemapRun[]
   /** Storages of every target the caller can reach, run targets included. */
   readonly peerStorages?: ReadonlyMap<string, StorageProvider>
+  /** The run's sidecar listings, shared with its publishToTarget calls. */
+  readonly listings?: SidecarListings
 }
 
 /**
@@ -197,20 +246,30 @@ export async function refreshCrossDomainSitemaps(input: RefreshCrossDomainSitema
   const peerStorages = new Map(input.peerStorages ?? [])
   for (const r of input.runs) peerStorages.set(r.targetName, r.targetStorage)
   const peerItemRefs = new Map(input.runs.map(r => [r.targetName, r.itemRefs]))
+  const peerRemoved = new Map(input.runs.map(r => [r.targetName, r.removed ?? []]))
+  const listings = input.listings ?? createSidecarListings()
   const refreshed: string[] = []
   for (const run of perDomain) {
-    const outcome = await writeTargetSitemap({
-      targetName: run.targetName,
-      targetStorage: run.targetStorage,
-      targetConfig: siteManifest.targets![run.targetName],
-      siteManifest,
-      site,
-      itemRefs: run.itemRefs,
-      removed: run.removed,
-      peerStorages,
-      peerItemRefs,
-    })
-    if (outcome !== 'none') refreshed.push(run.targetName)
+    // One target's failure must not leave the others' sitemaps stale.
+    try {
+      const outcome = await writeTargetSitemap({
+        targetName: run.targetName,
+        targetStorage: run.targetStorage,
+        targetConfig: siteManifest.targets![run.targetName],
+        siteManifest,
+        site,
+        itemRefs: run.itemRefs,
+        removed: run.removed,
+        peerStorages,
+        peerItemRefs,
+        peerRemoved,
+        listings,
+        ownListing: 'cached',
+      })
+      if (outcome !== 'none') refreshed.push(run.targetName)
+    } catch (err) {
+      console.warn(`  ${run.targetName}: sitemap refresh failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
   }
   return refreshed
 }

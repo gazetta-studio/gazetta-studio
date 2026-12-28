@@ -79,7 +79,13 @@ import type { PublishRequestRecord } from './review/publish-requests.js'
 import type { Principal } from './auth/index.js'
 
 export type { PublishRemovalRef } from './publish-remove.js'
-export { refreshCrossDomainSitemaps, isPerDomainTarget, type CrossDomainSitemapRun } from './publish-sitemap.js'
+export {
+  createSidecarListings,
+  refreshCrossDomainSitemaps,
+  isPerDomainTarget,
+  type CrossDomainSitemapRun,
+  type SidecarListings,
+} from './publish-sitemap.js'
 
 /** How wide the post-publish CDN purge goes. Callers decide; the
  * function never inspects who called. */
@@ -143,6 +149,12 @@ export interface PublishToTargetInput {
    * target missing here isn't linked.
    */
   readonly peerStorages?: ReadonlyMap<string, StorageProvider>
+  /**
+   * The run's sidecar listings, shared by every target of one run and
+   * the sitemap refresh after it, so each storage is listed once per
+   * state rather than once per sitemap that reads it.
+   */
+  readonly sitemapListings?: import('./publish-sitemap.js').SidecarListings
 }
 
 /** Purge outcome, reported for the caller to format in its own output
@@ -188,6 +200,11 @@ export interface PublishToTargetResult {
   readonly notPublished: readonly NotPublished[]
   /** Items publishRun failed to publish to this target, with the reason (`pages/home:fr`). */
   readonly failedItems: readonly PublishFailedItem[]
+  /**
+   * The input's `itemRefs` this run published: without the ones held back
+   * (`notPublished`) or failed (`failedItems`). Empty when nothing was published.
+   */
+  readonly publishedRefs: readonly PublishItemRef[]
 }
 
 export interface PublishFailedItem {
@@ -251,6 +268,7 @@ export async function publishToTarget(input: PublishToTargetInput): Promise<Publ
       removalFailures: [],
       notPublished: [],
       failedItems: [],
+      publishedRefs: [],
     }
   }
 
@@ -353,6 +371,7 @@ export async function publishToTarget(input: PublishToTargetInput): Promise<Publ
       removalFailures: [],
       notPublished: check.notPublished,
       failedItems: [],
+      publishedRefs: [],
     }
   }
   let variantFiles = 0
@@ -388,6 +407,9 @@ export async function publishToTarget(input: PublishToTargetInput): Promise<Publ
   })
   const run = runResult.targets.find(t => t.name === targetName)
   const failedItems = failedItemsOf(runResult.items)
+  const refId = (r: { kind: string; name: string; locale?: string }) => `${r.kind}:${r.name}:${r.locale ?? ''}`
+  const failedRefs = new Set(runResult.items.filter(r => !r.ok).map(refId))
+  const publishedRefs = itemRefs.filter(r => !failedRefs.has(refId(r)))
   // A failed target stops here: the history revision and the manifest
   // copy already landed, but no generated files, no generation bump
   // and no purge - the callers report the failure as they did before
@@ -406,6 +428,7 @@ export async function publishToTarget(input: PublishToTargetInput): Promise<Publ
       removalFailures: [],
       notPublished: check.notPublished,
       failedItems,
+      publishedRefs: [],
     }
   }
 
@@ -467,9 +490,10 @@ export async function publishToTarget(input: PublishToTargetInput): Promise<Publ
       targetConfig,
       siteManifest,
       site,
-      itemRefs,
+      itemRefs: publishedRefs,
       removed,
       peerStorages: input.peerStorages,
+      listings: input.sitemapListings,
     })
     if (sitemap === 'written') generatedFiles.push('sitemap.xml')
     else if (sitemap === 'deleted') deletedFiles.push('sitemap.xml')
@@ -590,6 +614,7 @@ export async function publishToTarget(input: PublishToTargetInput): Promise<Publ
     removalFailures,
     notPublished: check.notPublished,
     failedItems,
+    publishedRefs,
   }
 }
 

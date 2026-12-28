@@ -726,6 +726,8 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
       .map(([n, config]) => [n, targets.get(n) ?? config.storage] as const),
   )
   const publishedRuns: import('../publish-target.js').CrossDomainSitemapRun[] = []
+  const { createSidecarListings } = await import('../publish-target.js')
+  const sitemapListings = createSidecarListings()
   for (const name of targetNames) {
     const targetStorage = targets.get(name)
     if (!targetStorage) {
@@ -841,6 +843,7 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
       purgeScope: 'all',
       force: opts.force,
       peerStorages,
+      sitemapListings,
       onProgress: ev => {
         if (ev.kind === 'item-done') {
           if (ev.result.ok) {
@@ -878,7 +881,12 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
         console.error(`    ${c.red('✗')} target failed: ${tr.failureReason ?? 'all items failed'}`)
         failedTargets.push(name)
       } else {
-        publishedRuns.push({ targetName: name, targetStorage, itemRefs })
+        publishedRuns.push({
+          targetName: name,
+          targetStorage,
+          itemRefs: shared.publishedRefs,
+          removed: shared.removed,
+        })
       }
     }
     purgeReports.push({ name, outcome: shared.purge })
@@ -911,7 +919,13 @@ async function runPublish(siteDir: string, targetName?: string, opts: { force?: 
   // Per-domain targets published before their peers link to them only
   // now (design-i18n.md "Post-publish sitemap generation", #1431).
   const { refreshCrossDomainSitemaps } = await import('../publish-target.js')
-  await refreshCrossDomainSitemaps({ siteManifest: manifest, site, runs: publishedRuns, peerStorages }).catch(err => {
+  await refreshCrossDomainSitemaps({
+    siteManifest: manifest,
+    site,
+    runs: publishedRuns,
+    peerStorages,
+    listings: sitemapListings,
+  }).catch(err => {
     console.warn(`  sitemap refresh failed: ${err instanceof Error ? err.message : String(err)}`)
   })
 
