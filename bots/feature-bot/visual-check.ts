@@ -114,12 +114,14 @@ export interface VisualCheckDeps {
 /**
  * Build + serve Storybook and capture the affected stories. `none` when the
  * cut touches no story (nothing is built); `skipped` with a reason on any
- * failure. Never throws.
+ * failure, including `changedFiles: null` (the diff couldn't be listed).
+ * Never throws.
  */
 export async function prepareVisualCheck(
-  o: { cwd: string; changedFiles: readonly string[]; issueNumber: number; attempt: number },
+  o: { cwd: string; changedFiles: readonly string[] | null; issueNumber: number; attempt: number },
   deps: VisualCheckDeps = {},
 ): Promise<VisualCheck> {
+  if (o.changedFiles === null) return { kind: 'skipped', reason: "couldn't list the cut's changed files" }
   const exists = deps.exists ?? ((p: string) => existsSync(resolve(o.cwd, p)))
   const storyFiles = affectedStoryFiles(o.changedFiles, exists)
   if (storyFiles.length === 0) return { kind: 'none' }

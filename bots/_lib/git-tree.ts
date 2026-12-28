@@ -88,10 +88,11 @@ export function captureCommitMessages(branchName: string, opts: GitExecOptions):
 }
 
 /**
- * Repo-relative paths the branch changes relative to main. `[]` on git
- * failure, which callers treat as "nothing to check".
+ * Repo-relative paths the branch changes relative to main. `null` when
+ * git fails, so callers can tell "couldn't list them" from "nothing
+ * changed" (`[]`).
  */
-export function captureChangedFiles(branchName: string, opts: GitExecOptions): string[] {
+export function captureChangedFiles(branchName: string, opts: GitExecOptions): string[] | null {
   try {
     return execFileSync('git', ['diff', '--name-only', `main...${branchName}`], {
       cwd: opts.cwd,
@@ -103,7 +104,7 @@ export function captureChangedFiles(branchName: string, opts: GitExecOptions): s
       .map(l => l.trim())
       .filter(Boolean)
   } catch {
-    return []
+    return null
   }
 }
 
