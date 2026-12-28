@@ -21,7 +21,7 @@ vi.mock('node:child_process', () => ({
 }))
 
 import { execFileSync } from 'node:child_process'
-import { branchHasCommits, captureCommitMessages, captureDiff, resetToMain } from '../git-tree.js'
+import { branchHasCommits, captureChangedFiles, captureCommitMessages, captureDiff, resetToMain } from '../git-tree.js'
 
 const mockExec = vi.mocked(execFileSync)
 const OPTS = { cwd: '/repo' }
@@ -138,6 +138,31 @@ describe('captureCommitMessages', () => {
     })
 
     expect(captureCommitMessages('improve/nope', OPTS)).toBe('')
+  })
+})
+
+describe('captureChangedFiles', () => {
+  it('returns the changed paths, one per line, without blanks', () => {
+    mockExec.mockReturnValueOnce('a.ts\n b/c.vue \n\n' as unknown as Buffer<ArrayBuffer>)
+
+    expect(captureChangedFiles('feat/cut-1', OPTS)).toEqual(['a.ts', 'b/c.vue'])
+    const [, args] = mockExec.mock.calls[0]
+    expect(args).toEqual(['diff', '--name-only', 'main...feat/cut-1'])
+  })
+
+  it('returns an empty list when the branch changes nothing', () => {
+    mockExec.mockReturnValueOnce('' as unknown as Buffer<ArrayBuffer>)
+
+    expect(captureChangedFiles('feat/cut-1', OPTS)).toEqual([])
+  })
+
+  // A failed diff must not look like "no changed files" (#1411).
+  it('returns null when git diff fails (branch does not exist)', () => {
+    mockExec.mockImplementationOnce(() => {
+      throw new Error("fatal: ambiguous argument 'main...feat/nope'")
+    })
+
+    expect(captureChangedFiles('feat/nope', OPTS)).toBeNull()
   })
 })
 
