@@ -733,6 +733,9 @@ export function publishRoutes(
     yield { kind: 'start', targets: targetNames, itemsPerTarget: allItems.length }
 
     const results: PublishResult[] = []
+    // Targets this run published to, for the per-domain sitemap refresh
+    // after the loop (#1431).
+    const published: import('../../publish-target.js').CrossDomainSitemapRun[] = []
     for (const targetName of targetNames) {
       const targetStorage = t.get(targetName)!
       const config = getTargetConfig(targetName)
@@ -814,6 +817,7 @@ export function publishRoutes(
           templateInfos,
           purgeScope: targetItems.some(i => i.startsWith('fragments/')) ? 'all' : 'items',
           requester,
+          peerStorages: t,
           onProgress: ev => {
             if (ev.kind === 'item-done') {
               const label =
@@ -862,6 +866,7 @@ export function publishRoutes(
           throw new Error(tr.failureReason ?? 'all items failed')
         }
         totalFiles += tr?.filesWritten ?? 0
+        published.push({ targetName, targetStorage, itemRefs, removed: shared.removed })
 
         // Drain queued progress events from the publishRun callback.
         for (const ev of progressQueue) yield ev
@@ -944,6 +949,18 @@ export function publishRoutes(
         yield { kind: 'target-result', result }
       }
     }
+
+    // Per-domain targets published before their peers link to them only
+    // now (design-i18n.md "Post-publish sitemap generation", #1431).
+    const { refreshCrossDomainSitemaps } = await import('../../publish-target.js')
+    await refreshCrossDomainSitemaps({
+      siteManifest: source.manifest ?? { name: '(publish)' },
+      site,
+      runs: published,
+      peerStorages: t,
+    }).catch(err => {
+      console.warn(`    sitemap refresh failed: ${err instanceof Error ? err.message : String(err)}`)
+    })
 
     yield { kind: 'done', results }
   }
