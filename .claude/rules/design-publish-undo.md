@@ -129,7 +129,7 @@ Decided: maintainer, 2026-10-25 (#1432)
 |---|---|
 | Keep the CLI's purge of failed targets after the loop | The CLI and the admin would follow different rules in one function, and the purge only drops cache that is still valid. |
 
-**Sitemap hreflang for both callers.** The shared function builds hreflang alternates into `sitemap.xml` as the CLI did, so admin publishes now get them too. For one-domain-per-language targets that's where `design-i18n.md` puts them, and admin publishes were missing them. Two gaps against `design-i18n.md` remain, in [#1431](https://github.com/gazetta-studio/gazetta-studio/issues/1431): path-based targets get a sitemap copy of the hreflang already in each page's `<head>` (Google: allowed, no benefit), and per-domain sitemaps are written as each target publishes instead of after all targets have.
+**Sitemap hreflang for both callers.** The shared function builds hreflang alternates into `sitemap.xml` as the CLI did, so admin publishes now get them too. For one-domain-per-language targets that's where `design-i18n.md` puts them, and admin publishes were missing them. #2107 (#1431) writes per-domain sitemaps again once all of a run's targets have published. Path-based targets still get hreflang only from the sitemap, since publish writes none into the `<head>`; [#2108](https://github.com/gazetta-studio/gazetta-studio/issues/2108) restores it (`design-i18n.md`, "Current code alignment").
 
 Decided: maintainer, 2026-10-25 (#1432)
 
