@@ -64,25 +64,26 @@ export interface StoryShot {
   path: string
 }
 
+/** `notCaptured`: affected story ids past the cap, which get no screenshot. */
 export function planShots(
   index: readonly StoryEntry[],
   storyFiles: readonly string[],
   o: { baseUrl: string; issueNumber: number; outDir: string; max?: number },
-): StoryShot[] {
+): { shots: StoryShot[]; notCaptured: string[] } {
   const wanted = new Set(storyFiles)
-  return index
-    .filter(e => wanted.has(e.importPath))
-    .slice(0, o.max ?? MAX_SHOTS)
-    .map(e => {
-      const [component, state = 'default'] = e.id.split('--')
-      return {
-        storyId: e.id,
-        component,
-        state,
-        url: storyUrl(o.baseUrl, e.id),
-        path: join(o.outDir, screenshotAssetName(o.issueNumber, component, state)),
-      }
-    })
+  const affected = index.filter(e => wanted.has(e.importPath))
+  const max = o.max ?? MAX_SHOTS
+  const shots = affected.slice(0, max).map(e => {
+    const [component, state = 'default'] = e.id.split('--')
+    return {
+      storyId: e.id,
+      component,
+      state,
+      url: storyUrl(o.baseUrl, e.id),
+      path: join(o.outDir, screenshotAssetName(o.issueNumber, component, state)),
+    }
+  })
+  return { shots, notCaptured: affected.slice(max).map(e => e.id) }
 }
 
 /**
@@ -101,7 +102,15 @@ export function isInsideRepo(path: string, repoRoot: string): boolean {
 export type VisualCheck =
   | { kind: 'none' }
   | { kind: 'skipped'; reason: string }
-  | { kind: 'ready'; storybookUrl: string; shots: StoryShot[]; failures: string[]; stop(): Promise<void> }
+  | {
+      kind: 'ready'
+      storybookUrl: string
+      shots: StoryShot[]
+      failures: string[]
+      /** Affected stories left out by the shot cap. */
+      notCaptured: string[]
+      stop(): Promise<void>
+    }
 
 export interface VisualCheckDeps {
   exists?: (path: string) => boolean
@@ -144,7 +153,7 @@ export async function prepareVisualCheck(
   const browser = (deps.ensureChromium ?? ensureChromium)(o.cwd)
   if (!browser.ok) return stopAndSkip(`couldn't install Chromium: ${browser.error}`)
 
-  const shots = planShots(readStoryIndex(sb.outputDir), storyFiles, {
+  const { shots, notCaptured } = planShots(readStoryIndex(sb.outputDir), storyFiles, {
     baseUrl: sb.url,
     issueNumber: o.issueNumber,
     outDir,
@@ -158,7 +167,7 @@ export async function prepareVisualCheck(
   const failures = outcomes.filter(r => !r.ok).map(r => `${r.url}: ${'error' in r ? r.error : ''}`)
   const captured = shots.filter(s => ok.has(s.path))
   if (captured.length === 0) return stopAndSkip(`every screenshot failed: ${failures.slice(0, 3).join('; ')}`)
-  return { kind: 'ready', storybookUrl: sb.url, shots: captured, failures, stop: sb.stop }
+  return { kind: 'ready', storybookUrl: sb.url, shots: captured, failures, notCaptured, stop: sb.stop }
 }
 
 /** The lines appended to Agent B's prompt. */
@@ -169,7 +178,11 @@ export function reviewerVisualInputs(check: VisualCheck): string {
   return `VISUAL_CHECK=ready
 STORYBOOK_URL=${check.storybookUrl}
 STORY_SCREENSHOTS=
-${lines.join('\n')}${check.failures.length ? `\nSCREENSHOT_FAILURES=\n${check.failures.map(f => `- ${f}`).join('\n')}` : ''}`
+${lines.join('\n')}${listBlock('SCREENSHOT_FAILURES', check.failures)}${listBlock('SCREENSHOTS_NOT_TAKEN', check.notCaptured)}`
+}
+
+function listBlock(key: string, items: readonly string[]): string {
+  return items.length ? `\n${key}=\n${items.map(i => `- ${i}`).join('\n')}` : ''
 }
 
 export const SCREENSHOTS_UNAVAILABLE_NOTE = '_(story screenshots unavailable — run `npm run storybook` on the branch)_'
