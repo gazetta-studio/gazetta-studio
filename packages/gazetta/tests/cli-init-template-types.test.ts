@@ -254,7 +254,7 @@ describe("gazetta init's page-layout and children's head (#1316)", () => {
     }
     if (
       /\.head\b/.test(
-        readFileSync(cliPath, 'utf-8')
+        readFileSync(resolve(repoRoot, 'packages/gazetta/src/cli/init.ts'), 'utf-8')
           .split("'templates/page-layout/index.ts'")[1]
           .split("'templates/hero/index.ts'")[0],
       )

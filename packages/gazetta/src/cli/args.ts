@@ -1,5 +1,5 @@
 /**
- * CLI argument parsing, kept out of `cli/index.ts` (which runs the CLI on
+ * CLI argument parsing, kept out of `cli/commands.ts` (which runs the CLI on
  * import) so it can be tested directly.
  */
 

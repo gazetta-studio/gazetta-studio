@@ -169,7 +169,7 @@ Production server. For self-hosting on a VPS, container, or local machine.
 
 - Auto-detects site + target
 - Serves site: ESI assembly from target storage (published content via `gazetta publish`)
-- Serves the site only. The admin (built SPA + API) runs separately with `gazetta admin` (`runAdmin` in `cli/index.ts`); `runServe` doesn't mount it.
+- Serves the site only. The admin (built SPA + API) runs separately with `gazetta admin` (`runAdmin` in `cli/commands.ts`); `runServe` doesn't mount it.
 
 ### `gazetta validate`
 
