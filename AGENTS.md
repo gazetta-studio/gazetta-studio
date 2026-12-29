@@ -121,7 +121,7 @@ npx playwright test
 npm run test:mutation -w packages/gazetta
 ```
 
-**CLI smoke against the dogfood site** — `sites/gazetta.studio/` is the canonical end-to-end target. `.env` lives at the site dir (`sites/gazetta.studio/.env`), not the repo root; the CLI loads it via the per-command env-load dispatch (see `loadEnvFiles` in `packages/gazetta/src/cli/index.ts`).
+**CLI smoke against the dogfood site** — `sites/gazetta.studio/` is the canonical end-to-end target. `.env` lives at the site dir (`sites/gazetta.studio/.env`), not the repo root; the CLI loads it via the per-command env-load dispatch (see `loadEnvFiles` in `packages/gazetta/src/cli/env-files.ts`, called from `packages/gazetta/src/cli/commands.ts`).
 
 ```bash
 # Publish content to a target (writes R2; independent of deploy per ADR-0010):

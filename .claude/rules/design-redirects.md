@@ -2,7 +2,7 @@
 paths:
   - "packages/gazetta/src/runtime/archive-marker.ts"
   - "packages/gazetta/src/runtime/redirects-emit.ts"
-  - "packages/gazetta/src/cli/index.ts"
+  - "packages/gazetta/src/cli/commands.ts"
   - "packages/gazetta/src/admin-api/routes/publish.ts"
 ---
 
