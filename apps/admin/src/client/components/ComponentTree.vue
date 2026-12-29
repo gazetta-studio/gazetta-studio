@@ -153,9 +153,14 @@ async function buildComponentNode(
   }
 }
 
+// Incremented per rebuild: a build whose fragment fetches resolve after a
+// newer build started must not write its stale result.
+let buildGeneration = 0
+
 watch(
   [detail, effectiveComponents],
   async ([d, comps]) => {
+    const generation = ++buildGeneration
     // A rebuilt tree invalidates the index-based keyboard lift.
     keyboardLift.value = null
     if (!d) {
@@ -170,6 +175,7 @@ watch(
     const children = comps
       ? await Promise.all(comps.map((entry, i) => buildComponentNode(entry, i, rootPath, map, fragmentCounts)))
       : []
+    if (generation !== buildGeneration) return
 
     const rootNode: ComponentNode = {
       key: `root:${selection.name}`,
