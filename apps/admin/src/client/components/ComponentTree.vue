@@ -154,7 +154,8 @@ async function buildComponentNode(
 }
 
 // Incremented per rebuild: a build whose fragment fetches resolve after a
-// newer build started must not write its stale result.
+// newer build started, or after the tree unmounted, must not write its stale
+// result or take a selection the newly mounted tree is waiting for.
 let buildGeneration = 0
 
 watch(
@@ -693,6 +694,7 @@ function setupDrag(el: HTMLElement | null) {
 watch(dragParentRef, el => setupDrag(el))
 
 onBeforeUnmount(() => {
+  buildGeneration += 1
   dragAbort?.abort()
   dragAbort = null
   if (dragBoundEl) tearDown(dragBoundEl)

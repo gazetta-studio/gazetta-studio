@@ -429,6 +429,26 @@ describe('ComponentTree', () => {
     expect(order).toEqual(['component-hero', 'component-header'])
   })
 
+  it('leaves a pending preview selection to the next tree when it unmounts mid-build', async () => {
+    let release!: () => void
+    const fetched = new Promise<void>(r => {
+      release = r
+    })
+    const getFragment = vi.fn(async (): Promise<FragmentDetail> => {
+      await fetched
+      return { name: 'header', template: 'header-layout', dir: 'fragments/header', components: [] }
+    })
+    setPageSelection({ name: 'home', route: '/', template: 'page-default', dir: 'pages/home', components: ['@header'] })
+    const w = mountTree(fakeFragmentsApi({ getFragment }))
+    await flushMicrotasks()
+    w.unmount()
+    const focus = useComponentFocusStore()
+    focus.pendingGzId = 'some-component'
+    release()
+    await flushMicrotasks()
+    expect(focus.pendingGzId).toBe('some-component')
+  })
+
   it('reuses the FragmentsApi for nested fragment references', async () => {
     const getFragment = vi.fn(async (name: string): Promise<FragmentDetail> => {
       if (name === 'header') {
