@@ -127,14 +127,15 @@ export const useConnectionState = defineStore('connectionState', () => {
   // first failure to demote us.
   const status = ref<ConnectionStatus>(typeof navigator !== 'undefined' && !navigator.onLine ? 'degraded' : 'online')
   const consecutiveFailures = ref(0)
-  // When the state last left `online` (`performance.now()`). An answer to a
-  // request sent before then was already on its way and says nothing about
-  // the connection now (#1786).
-  let leftOnlineAt = -Infinity
+  // When the connection last looked lost (`performance.now()`): the state left
+  // `online`, or the browser went offline. An answer to a request sent before
+  // then was already on its way and says nothing about the connection now
+  // (#1786).
+  let lostAt = -Infinity
 
-  function leaveOnline(): void {
+  function markLost(): void {
     status.value = 'degraded'
-    leftOnlineAt = performance.now()
+    lostAt = performance.now()
     syncVueQuery()
   }
 
@@ -193,7 +194,7 @@ export const useConnectionState = defineStore('connectionState', () => {
   function handleHeartbeatFailure(): void {
     consecutiveFailures.value += 1
     if (status.value === 'online') {
-      leaveOnline()
+      markLost()
     } else if (status.value === 'degraded' && consecutiveFailures.value >= DEGRADED_TO_OFFLINE_THRESHOLD) {
       status.value = 'offline'
       syncVueQuery()
@@ -210,7 +211,7 @@ export const useConnectionState = defineStore('connectionState', () => {
   function reportFailure(): void {
     if (status.value === 'online') {
       consecutiveFailures.value = 0
-      leaveOnline()
+      markLost()
       scheduleHeartbeat(0)
     }
   }
@@ -220,11 +221,11 @@ export const useConnectionState = defineStore('connectionState', () => {
    * reachable, so clear `degraded` or `offline`. A heartbeat still
    * waiting for its answer is ignored when it arrives. `sentAt` is when the
    * request was sent (`performance.now()`); an answer to one sent before
-   * the state left `online` changes nothing.
+   * the connection looked lost changes nothing.
    */
   function reportSuccess(sentAt = Infinity): void {
     if (status.value === 'online') return
-    if (sentAt < leftOnlineAt) return
+    if (sentAt < lostAt) return
     latestTick += 1
     handleHeartbeatSuccess()
   }
@@ -249,11 +250,12 @@ export const useConnectionState = defineStore('connectionState', () => {
 
   function onNavigatorOffline(): void {
     // The browser says we're offline. Demote immediately so the UI
-    // feels responsive; the heartbeat will confirm.
-    if (status.value === 'online') {
-      leaveOnline()
-      scheduleHeartbeat(0)
-    }
+    // feels responsive; the heartbeat will confirm. When already
+    // degraded, a heartbeat sent before this moment is ignored too.
+    if (status.value === 'offline') return
+    latestTick += 1
+    markLost()
+    scheduleHeartbeat(0)
   }
 
   // Auto-attach navigator listeners + initial sync unless manualMode.
