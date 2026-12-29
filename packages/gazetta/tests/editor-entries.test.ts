@@ -54,6 +54,18 @@ describe('editor entries', () => {
     expect(listEditorEntries(join(dir, 'nope'))).toEqual([])
   })
 
+  it('bundles the editor dev mounts when a template has several', async () => {
+    const editors = join(dir, 'editors')
+    await mkdir(join(editors, 'hero'))
+    await writeFile(join(editors, 'hero', 'index.tsx'), 'export default {}')
+    await writeFile(join(editors, 'hero.ts'), 'export default {}')
+    await writeFile(join(editors, 'hero.tsx'), 'export default {}')
+
+    expect(listEditorEntries(editors)).toEqual([
+      { name: 'hero', entryPoint: (await findEditorEntry(editors, 'hero')) as string },
+    ])
+  })
+
   it('lists a symlinked editor and skips a broken link', async () => {
     const editors = join(dir, 'editors')
     await writeFile(join(dir, 'shared.tsx'), 'export default {}')

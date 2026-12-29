@@ -12,7 +12,7 @@ import { join } from 'node:path'
 const FLAT_EXTENSIONS = ['.tsx', '.ts'] as const
 const INDEX_FILES = ['index.tsx', 'index.ts'] as const
 /** The production build also bundles flat `.jsx` editors. */
-const BUILD_FLAT_EXTENSIONS = ['.ts', '.tsx', '.jsx'] as const
+const BUILD_FLAT_EXTENSIONS = [...FLAT_EXTENSIONS, '.jsx'] as const
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -42,21 +42,26 @@ export interface EditorEntry {
   entryPoint: string
 }
 
-/** Every editor in `editorsDir` the production build bundles. */
+/**
+ * Every editor in `editorsDir` the production build bundles, one per name.
+ * When a template has several, `findEditorEntry`'s choice wins, so production
+ * mounts the editor dev does.
+ */
 export function listEditorEntries(editorsDir: string): EditorEntry[] {
   if (!existsSync(editorsDir)) return []
-  const entries: EditorEntry[] = []
+  const names = new Set<string>()
   for (const file of readdirSync(editorsDir)) {
     if (file.startsWith('.') || file.startsWith('_')) continue
-    const path = join(editorsDir, file)
-    // Follows symlinks; a broken one is skipped.
-    if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
-      const index = INDEX_FILES.find(f => existsSync(join(path, f)))
-      if (index) entries.push({ name: file, entryPoint: join(path, index) })
-    } else if (existsSync(path)) {
-      const ext = BUILD_FLAT_EXTENSIONS.find(x => file.endsWith(x))
-      if (ext) entries.push({ name: file.slice(0, -ext.length), entryPoint: path })
-    }
+    // statSync follows symlinks; a broken one is skipped.
+    const stat = statSync(join(editorsDir, file), { throwIfNoEntry: false })
+    if (stat?.isDirectory()) names.add(file)
+    else if (stat && BUILD_FLAT_EXTENSIONS.some(x => file.endsWith(x))) names.add(file.replace(/\.(ts|tsx|jsx)$/, ''))
+  }
+  const entries: EditorEntry[] = []
+  for (const name of [...names].sort()) {
+    const candidates = [...BUILD_FLAT_EXTENSIONS.map(x => `${name}${x}`), ...INDEX_FILES.map(f => join(name, f))]
+    const file = candidates.find(f => existsSync(join(editorsDir, f)))
+    if (file) entries.push({ name, entryPoint: join(editorsDir, file) })
   }
   return entries
 }
