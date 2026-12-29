@@ -66,7 +66,10 @@ async function bootstrap(): Promise<void> {
   // the first render sees a populated state.
   const connection = useConnectionState()
   // API requests report network errors and 5xx answers (and successes) to it.
-  setConnectionReporter({ failure: () => connection.reportFailure(), success: () => connection.reportSuccess() })
+  setConnectionReporter({
+    failure: () => connection.reportFailure(),
+    success: sentAt => connection.reportSuccess(sentAt),
+  })
   configureReadThrough({ client: queryClient, restored, isOffline: () => connection.isOffline })
 
   // Wire pending-edits persistence on top of the L6 cache. Both

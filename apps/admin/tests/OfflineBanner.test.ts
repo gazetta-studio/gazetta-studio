@@ -75,7 +75,10 @@ describe('OfflineBanner — visibility per state', () => {
 
   it('a network error on an API request shows "Connection unstable"', async () => {
     const connection = useConnectionState()
-    setConnectionReporter({ failure: () => connection.reportFailure(), success: () => connection.reportSuccess() })
+    setConnectionReporter({
+      failure: () => connection.reportFailure(),
+      success: sentAt => connection.reportSuccess(sentAt),
+    })
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     try {
       const wrapper = mountBanner()

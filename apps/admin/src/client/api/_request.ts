@@ -82,8 +82,8 @@ export function apiUrl(path: string): string {
 export interface ConnectionReporter {
   /** A network error or a 5xx answer. */
   failure(): void
-  /** A 2xx or 3xx answer. */
-  success(): void
+  /** A 2xx or 3xx answer to a request sent at `sentAt` (`performance.now()`). */
+  success(sentAt: number): void
 }
 let connectionReporter: ConnectionReporter | null = null
 
@@ -98,6 +98,7 @@ export function setConnectionReporter(reporter: ConnectionReporter | null): void
  * reports anything.
  */
 export async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  const sentAt = performance.now()
   let res: Response
   try {
     res = await fetch(input, init)
@@ -106,6 +107,6 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
     throw err
   }
   if (res.status >= 500) connectionReporter?.failure()
-  else if (res.status < 400) connectionReporter?.success()
+  else if (res.status < 400) connectionReporter?.success(sentAt)
   return res
 }
