@@ -391,6 +391,44 @@ describe('ComponentTree', () => {
     expect(w.find('[data-testid="component-logo"].selected').exists()).toBe(false)
   })
 
+  it('keeps the newest rebuild when an older one finishes last', async () => {
+    let releaseFirst!: () => void
+    const firstFetch = new Promise<void>(r => {
+      releaseFirst = r
+    })
+    let calls = 0
+    const getFragment = vi.fn(async (): Promise<FragmentDetail> => {
+      calls += 1
+      if (calls === 1) await firstFetch
+      return { name: 'header', template: 'header-layout', dir: 'fragments/header', components: [] }
+    })
+    setPageSelection({
+      name: 'home',
+      route: '/',
+      template: 'page-default',
+      dir: 'pages/home',
+      components: ['@header', { name: 'hero', template: 'hero' }],
+    })
+    const w = mountTree(fakeFragmentsApi({ getFragment }))
+    await flushMicrotasks()
+    // Second rebuild (new order) starts while the first build's fragment fetch is pending.
+    setPageSelection({
+      name: 'home',
+      route: '/',
+      template: 'page-default',
+      dir: 'pages/home',
+      components: [{ name: 'hero', template: 'hero' }, '@header'],
+    })
+    await flushMicrotasks()
+    releaseFirst()
+    await flushMicrotasks()
+    const order = w
+      .findAll('[data-testid="component-tree-draggable"] > *')
+      .map(n => n.find('[data-testid^="component-"]').attributes('data-testid'))
+      .filter(Boolean)
+    expect(order).toEqual(['component-hero', 'component-header'])
+  })
+
   it('reuses the FragmentsApi for nested fragment references', async () => {
     const getFragment = vi.fn(async (name: string): Promise<FragmentDetail> => {
       if (name === 'header') {
