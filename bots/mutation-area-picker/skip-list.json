@@ -12,6 +12,24 @@
     },
     {
       "fingerprint": {
+        "path": "packages/gazetta/src/cli/commands.ts"
+      },
+      "reason": "never-mutate",
+      "reasonNote": "The CLI's commands, moved out of cli/index.ts in #2114. Runs only in a spawned subprocess, so Stryker's in-process runner sees none of its mutants (see the cli/index.ts entry).",
+      "addedAt": "2026-12-29T00:00:00.000Z",
+      "addedBy": "maintainer"
+    },
+    {
+      "fingerprint": {
+        "path": "packages/gazetta/src/cli/init.ts"
+      },
+      "reason": "never-mutate",
+      "reasonNote": "`gazetta init`, moved out of cli/index.ts in #2114. Runs only in a spawned subprocess, so Stryker's in-process runner sees none of its mutants (see the cli/index.ts entry).",
+      "addedAt": "2026-12-29T00:00:00.000Z",
+      "addedBy": "maintainer"
+    },
+    {
+      "fingerprint": {
         "path": "packages/gazetta/src/index.ts"
       },
       "reason": "never-mutate",
