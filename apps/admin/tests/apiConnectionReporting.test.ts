@@ -128,6 +128,28 @@ describe('answers to requests sent before the connection dropped (#1786)', () =>
     expect(connection.status).toBe('degraded')
   })
 
+  it('a 2xx answer to a request sent while degraded, before the browser went offline, keeps the state degraded', async () => {
+    const connection = useConnectionState()
+    connection.reportFailure()
+    const answer = deferred()
+    fetchMock.mockReturnValueOnce(answer.promise)
+    const inFlight = apiFetch('/admin/api/v1/compare')
+    connection._onNavigatorOffline()
+    answer.resolve(json(200))
+    await inFlight
+    expect(connection.status).toBe('degraded')
+  })
+
+  it('a heartbeat sent while degraded, before the browser went offline, keeps the state degraded', async () => {
+    const connection = useConnectionState()
+    connection.reportFailure()
+    heartbeatResult = true
+    const inFlight = connection.tick()
+    connection._onNavigatorOffline()
+    await inFlight
+    expect(connection.status).toBe('degraded')
+  })
+
   it('a 2xx answer to a request sent after the connection dropped clears it', async () => {
     const connection = useConnectionState()
     connection._onNavigatorOffline()
