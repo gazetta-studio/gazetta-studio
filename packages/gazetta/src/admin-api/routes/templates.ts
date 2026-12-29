@@ -1,7 +1,8 @@
 import { createRoute, z as zo } from '@hono/zod-openapi'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { loadTemplate, hasEditorFile } from '../../template-loader.js'
+import { loadTemplate } from '../../template-loader.js'
+import { findEditorEntry } from '../../editor-entries.js'
 import { createFilesystemProvider } from '../../providers/filesystem.js'
 import type { SourceContextResolver } from '../source-context.js'
 import { loadSiteFromSource } from '../source-context.js'
@@ -17,8 +18,6 @@ import {
   TemplateSummarySchema,
 } from '../schemas/templates.js'
 import { TargetQuerySchema } from '../schemas/target-query.js'
-
-const EDITOR_EXTENSIONS = ['.tsx', '.ts']
 
 const listTemplates = createRoute({
   method: 'get',
@@ -106,23 +105,12 @@ export function templateRoutes(
     try {
       const loaded = await loadTemplate(storage, tplDir, name)
       const jsonSchema = z.toJSONSchema(loaded.schema as z.ZodType)
-      const hasEditor = await hasEditorFile(storage, editorsDir, name)
-
+      const editorEntry = await findEditorEntry(editorsDir, name)
+      const hasEditor = editorEntry !== null
       let editorUrl: string | undefined
-      if (hasEditor) {
-        if (production) {
-          // Production — pre-bundled JS
-          editorUrl = `/admin/editors/${name}.js`
-        } else {
-          // Dev mode — Vite /@fs/ serving
-          for (const ext of EDITOR_EXTENSIONS) {
-            const filePath = join(editorsDir, `${name}${ext}`)
-            if (await storage.exists(filePath)) {
-              editorUrl = `/admin/@fs/${filePath}`
-              break
-            }
-          }
-        }
+      if (editorEntry) {
+        // Production serves the pre-bundled JS; dev serves the source via Vite /@fs/
+        editorUrl = production ? `/admin/editors/${name}.js` : `/admin/@fs/${editorEntry}`
       }
 
       return c.json(

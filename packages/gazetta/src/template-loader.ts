@@ -2,6 +2,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { access } from 'node:fs/promises'
 import { createJiti } from 'jiti'
+import { findEditorEntry } from './editor-entries.js'
 import type { TemplateFunction, StorageProvider } from './types.js'
 
 interface LoadedTemplate {
@@ -113,13 +114,7 @@ export async function hasEditorFile(
   editorsDir: string,
   templateName: string,
 ): Promise<boolean> {
-  // Flat: admin/editors/hero.ts(x)
-  if (await fsExists(join(editorsDir, `${templateName}.ts`))) return true
-  if (await fsExists(join(editorsDir, `${templateName}.tsx`))) return true
-  // Directory: admin/editors/hero/index.ts(x)
-  if (await fsExists(join(editorsDir, templateName, 'index.ts'))) return true
-  if (await fsExists(join(editorsDir, templateName, 'index.tsx'))) return true
-  return false
+  return (await findEditorEntry(editorsDir, templateName)) !== null
 }
 
 export function invalidateTemplate(templateName: string): void {

@@ -9,7 +9,7 @@ default form with a custom editor for any template.
 
 ### Create a custom editor
 
-Create `admin/editors/{template-name}.tsx`, exporting an `EditorMount` as the default export. Editors are separate project-level files, not exports from the template module. Lookup also accepts `{template-name}.ts`. For the `hero` template:
+Create `admin/editors/{template-name}.tsx`, exporting an `EditorMount` as the default export. Editors are separate project-level files, not exports from the template module. Lookup also accepts `{template-name}.ts`, and an editor that needs supporting files can be a folder with an index: `admin/editors/{template-name}/index.tsx` (or `index.ts`). For the `hero` template:
 
 ```tsx
 // admin/editors/hero.tsx
