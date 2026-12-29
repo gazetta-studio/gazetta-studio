@@ -711,9 +711,9 @@ async function runBuild(siteDir: string) {
   const fieldsDir = join(adminDir, 'fields')
 
   const entryExtensions = ['.ts', '.tsx', '.jsx']
-  const hasEditors =
-    existsSync(editorsDir) &&
-    (await import('node:fs')).readdirSync(editorsDir).some(f => entryExtensions.some(ext => f.endsWith(ext)))
+  const { listEditorEntries } = await import('../editor-entries.js')
+  const editorEntries = listEditorEntries(editorsDir)
+  const hasEditors = editorEntries.length > 0
   const hasFields =
     existsSync(fieldsDir) &&
     (await import('node:fs')).readdirSync(fieldsDir).some(f => entryExtensions.some(ext => f.endsWith(ext)))
@@ -733,19 +733,18 @@ async function runBuild(siteDir: string) {
     const externals = Object.keys(importMap)
     let bundledCount = 0
 
-    for (const [kind, srcDir] of [
-      ['editors', editorsDir],
-      ['fields', fieldsDir],
-    ] as const) {
-      if (!existsSync(srcDir)) continue
-      const { readdirSync } = await import('node:fs')
-      const files = readdirSync(srcDir).filter(
-        f => entryExtensions.some(ext => f.endsWith(ext)) && !f.startsWith('.') && !f.startsWith('_'),
-      )
+    const { readdirSync } = await import('node:fs')
+    const fieldEntries = existsSync(fieldsDir)
+      ? readdirSync(fieldsDir)
+          .filter(f => entryExtensions.some(ext => f.endsWith(ext)) && !f.startsWith('.') && !f.startsWith('_'))
+          .map(f => ({ name: f.replace(/\.(ts|tsx|jsx)$/, ''), entryPoint: join(fieldsDir, f) }))
+      : []
 
-      for (const file of files) {
-        const name = file.replace(/\.(ts|tsx|jsx)$/, '')
-        const entryPoint = join(srcDir, file)
+    for (const [kind, entries] of [
+      ['editors', editorEntries],
+      ['fields', fieldEntries],
+    ] as const) {
+      for (const { name, entryPoint } of entries) {
         const outfile = join(outDir, kind, `${name}.js`)
         await esbuild({
           entryPoints: [entryPoint],
@@ -1582,6 +1581,13 @@ async function runDev(siteDir: string, port: number, hostFlag?: string) {
               for (const e of entries) {
                 if (e.isFile() && /\.(tsx?|jsx?)$/.test(e.name)) {
                   optimizeEntries.push(join(dir, e.name))
+                }
+              }
+              // Directory editors: admin/editors/<template>/index.ts(x)
+              if (dir === join(adminDir, 'editors')) {
+                const { listEditorEntries } = await import('../editor-entries.js')
+                for (const entry of listEditorEntries(dir)) {
+                  if (!optimizeEntries.includes(entry.entryPoint)) optimizeEntries.push(entry.entryPoint)
                 }
               }
             } catch {
