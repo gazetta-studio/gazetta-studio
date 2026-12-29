@@ -2,7 +2,6 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { access } from 'node:fs/promises'
 import { createJiti } from 'jiti'
-import { findEditorEntry } from './editor-entries.js'
 import type { TemplateFunction, StorageProvider } from './types.js'
 
 interface LoadedTemplate {
@@ -102,19 +101,6 @@ export async function loadTemplate(
   perDir.set(dirKey, loaded)
   cache.set(templateName, perDir)
   return loaded
-}
-
-/**
- * Check if a custom editor file exists for a template. Editors live at
- * project level on local filesystem, so this reads via fs.access regardless
- * of what storage the admin app is bound to.
- */
-export async function hasEditorFile(
-  _storage: StorageProvider | undefined,
-  editorsDir: string,
-  templateName: string,
-): Promise<boolean> {
-  return (await findEditorEntry(editorsDir, templateName)) !== null
 }
 
 export function invalidateTemplate(templateName: string): void {

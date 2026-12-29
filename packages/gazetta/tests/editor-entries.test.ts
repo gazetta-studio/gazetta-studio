@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { Hono } from 'hono'
 import { createFilesystemProvider } from '../src/providers/filesystem.js'
 import { principalMiddleware } from '../src/admin-api/middleware/principal.js'
 import { findEditorEntry, listEditorEntries } from '../src/editor-entries.js'
+import { checkProject } from '../src/cli/project-checks.js'
 import { tempDir } from './_helpers/temp.js'
 
 // A custom editor is either admin/editors/<template>.ts(x) or
@@ -51,6 +52,24 @@ describe('editor entries', () => {
 
     expect(listEditorEntries(editors)).toEqual([])
     expect(listEditorEntries(join(dir, 'nope'))).toEqual([])
+  })
+
+  it('lists a symlinked editor and skips a broken link', async () => {
+    const editors = join(dir, 'editors')
+    await writeFile(join(dir, 'shared.tsx'), 'export default {}')
+    await symlink(join(dir, 'shared.tsx'), join(editors, 'card.tsx'))
+    await symlink(join(dir, 'gone.tsx'), join(editors, 'old.tsx'))
+
+    expect(listEditorEntries(editors)).toEqual([{ name: 'card', entryPoint: join(editors, 'card.tsx') }])
+  })
+
+  it('gazetta validate reports a directory editor without a template', async () => {
+    const editors = join(dir, 'admin', 'editors')
+    await mkdir(join(editors, 'gone'), { recursive: true })
+    await writeFile(join(editors, 'gone', 'index.tsx'), 'export default {}')
+
+    const issues = await checkProject(dir, join(dir, 'templates'))
+    expect(issues.map(i => i.path)).toEqual(['admin/editors/gone/index.tsx'])
   })
 
   it('schema route returns an editorUrl for a directory editor in dev mode', async () => {

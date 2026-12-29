@@ -6,9 +6,10 @@
  * "other".
  */
 import { existsSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { z } from 'zod'
 import { createFilesystemProvider } from '../providers/filesystem.js'
+import { listEditorEntries } from '../editor-entries.js'
 import { findTemplateFile, loadTemplate } from '../template-loader.js'
 
 export interface ProjectIssue {
@@ -39,17 +40,15 @@ export async function checkProject(projectRoot: string, templatesDir: string): P
   const adminDir = join(projectRoot, 'admin')
 
   const editorsDir = join(adminDir, 'editors')
-  if (existsSync(editorsDir)) {
-    for (const file of readdirSync(editorsDir).filter(f => f.endsWith('.ts') || f.endsWith('.tsx'))) {
-      if (!templates.includes(file.replace(/\.(ts|tsx)$/, ''))) {
-        issues.push({
-          validator: 'orphaned-editor',
-          severity: 'warn',
-          message: `orphaned editor: admin/editors/${file} — no matching template`,
-          path: `admin/editors/${file}`,
-        })
-      }
-    }
+  for (const { name, entryPoint } of listEditorEntries(editorsDir)) {
+    if (templates.includes(name)) continue
+    const file = relative(editorsDir, entryPoint).replaceAll('\\', '/')
+    issues.push({
+      validator: 'orphaned-editor',
+      severity: 'warn',
+      message: `orphaned editor: admin/editors/${file} — no matching template`,
+      path: `admin/editors/${file}`,
+    })
   }
 
   const fieldsDir = join(adminDir, 'fields')
