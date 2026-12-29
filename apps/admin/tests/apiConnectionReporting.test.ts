@@ -23,7 +23,10 @@ beforeEach(() => {
   heartbeatResult = false
   configureConnectionState({ manualMode: true, heartbeatFn: async () => heartbeatResult })
   const connection = useConnectionState()
-  setConnectionReporter({ failure: () => connection.reportFailure(), success: () => connection.reportSuccess() })
+  setConnectionReporter({
+    failure: () => connection.reportFailure(),
+    success: sentAt => connection.reportSuccess(sentAt),
+  })
 })
 
 afterEach(() => {
@@ -87,6 +90,50 @@ describe('apiFetch reports to the connection state', () => {
     expect(connection.status).toBe('online')
     expect(connection.consecutiveFailures).toBe(0)
     expect(onlineManager.isOnline()).toBe(true)
+  })
+})
+
+describe('answers to requests sent before the connection dropped (#1786)', () => {
+  // An answer already on its way when the browser goes offline says nothing
+  // about the connection now. Clearing the state on it left the admin
+  // "online" with no check scheduled, so Offline never showed.
+  function deferred(): { promise: Promise<Response>; resolve: (r: Response) => void } {
+    let resolve!: (r: Response) => void
+    const promise = new Promise<Response>(r => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+
+  it('a 2xx answer to a request sent before the browser went offline keeps the state degraded', async () => {
+    const connection = useConnectionState()
+    const answer = deferred()
+    fetchMock.mockReturnValueOnce(answer.promise)
+    const inFlight = apiFetch('/admin/api/v1/compare')
+    connection._onNavigatorOffline()
+    answer.resolve(json(200))
+    await inFlight
+    expect(connection.status).toBe('degraded')
+  })
+
+  it('a 2xx answer to a request sent before an earlier request failed keeps the state degraded', async () => {
+    const connection = useConnectionState()
+    const answer = deferred()
+    fetchMock.mockReturnValueOnce(answer.promise)
+    const inFlight = apiFetch('/admin/api/v1/compare')
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await apiFetch('/admin/api/v1/pages').catch(() => {})
+    answer.resolve(json(200))
+    await inFlight
+    expect(connection.status).toBe('degraded')
+  })
+
+  it('a 2xx answer to a request sent after the connection dropped clears it', async () => {
+    const connection = useConnectionState()
+    connection._onNavigatorOffline()
+    fetchMock.mockResolvedValueOnce(json(200))
+    await apiFetch('/admin/api/v1/pages')
+    expect(connection.status).toBe('online')
   })
 })
 
