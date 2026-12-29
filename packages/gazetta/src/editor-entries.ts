@@ -1,12 +1,12 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /**
  * Where a template's custom editor lives in `admin/editors/`: a flat file
  * (`hero.tsx`) or a directory with an index (`hero/index.tsx`). The dev schema
- * route, the production build and `hasEditorFile` all resolve editors here, so
- * an editor found by one is loaded by the others.
+ * route, the production build and `gazetta validate` all resolve editors here,
+ * so an editor found by one is loaded by the others.
  */
 
 const FLAT_EXTENSIONS = ['.tsx', '.ts'] as const
@@ -46,14 +46,16 @@ export interface EditorEntry {
 export function listEditorEntries(editorsDir: string): EditorEntry[] {
   if (!existsSync(editorsDir)) return []
   const entries: EditorEntry[] = []
-  for (const e of readdirSync(editorsDir, { withFileTypes: true })) {
-    if (e.name.startsWith('.') || e.name.startsWith('_')) continue
-    if (e.isFile()) {
-      const ext = BUILD_FLAT_EXTENSIONS.find(x => e.name.endsWith(x))
-      if (ext) entries.push({ name: e.name.slice(0, -ext.length), entryPoint: join(editorsDir, e.name) })
-    } else if (e.isDirectory()) {
-      const index = INDEX_FILES.find(f => existsSync(join(editorsDir, e.name, f)))
-      if (index) entries.push({ name: e.name, entryPoint: join(editorsDir, e.name, index) })
+  for (const file of readdirSync(editorsDir)) {
+    if (file.startsWith('.') || file.startsWith('_')) continue
+    const path = join(editorsDir, file)
+    // Follows symlinks; a broken one is skipped.
+    if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+      const index = INDEX_FILES.find(f => existsSync(join(path, f)))
+      if (index) entries.push({ name: file, entryPoint: join(path, index) })
+    } else if (existsSync(path)) {
+      const ext = BUILD_FLAT_EXTENSIONS.find(x => file.endsWith(x))
+      if (ext) entries.push({ name: file.slice(0, -ext.length), entryPoint: path })
     }
   }
   return entries
