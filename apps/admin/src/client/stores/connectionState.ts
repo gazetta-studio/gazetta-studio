@@ -127,6 +127,16 @@ export const useConnectionState = defineStore('connectionState', () => {
   // first failure to demote us.
   const status = ref<ConnectionStatus>(typeof navigator !== 'undefined' && !navigator.onLine ? 'degraded' : 'online')
   const consecutiveFailures = ref(0)
+  // When the state last left `online` (`performance.now()`). An answer to a
+  // request sent before then was already on its way and says nothing about
+  // the connection now (#1786).
+  let leftOnlineAt = -Infinity
+
+  function leaveOnline(): void {
+    status.value = 'degraded'
+    leftOnlineAt = performance.now()
+    syncVueQuery()
+  }
 
   // Scheduled heartbeat handle. Re-set every transition that needs
   // a different cadence.
@@ -183,8 +193,7 @@ export const useConnectionState = defineStore('connectionState', () => {
   function handleHeartbeatFailure(): void {
     consecutiveFailures.value += 1
     if (status.value === 'online') {
-      status.value = 'degraded'
-      syncVueQuery()
+      leaveOnline()
     } else if (status.value === 'degraded' && consecutiveFailures.value >= DEGRADED_TO_OFFLINE_THRESHOLD) {
       status.value = 'offline'
       syncVueQuery()
@@ -200,9 +209,8 @@ export const useConnectionState = defineStore('connectionState', () => {
    */
   function reportFailure(): void {
     if (status.value === 'online') {
-      status.value = 'degraded'
       consecutiveFailures.value = 0
-      syncVueQuery()
+      leaveOnline()
       scheduleHeartbeat(0)
     }
   }
@@ -210,10 +218,13 @@ export const useConnectionState = defineStore('connectionState', () => {
   /**
    * An API request got an answer (2xx or 3xx; `apiFetch`): the server is
    * reachable, so clear `degraded` or `offline`. A heartbeat still
-   * waiting for its answer is ignored when it arrives.
+   * waiting for its answer is ignored when it arrives. `sentAt` is when the
+   * request was sent (`performance.now()`); an answer to one sent before
+   * the state left `online` changes nothing.
    */
-  function reportSuccess(): void {
+  function reportSuccess(sentAt = Infinity): void {
     if (status.value === 'online') return
+    if (sentAt < leftOnlineAt) return
     latestTick += 1
     handleHeartbeatSuccess()
   }
@@ -240,8 +251,7 @@ export const useConnectionState = defineStore('connectionState', () => {
     // The browser says we're offline. Demote immediately so the UI
     // feels responsive; the heartbeat will confirm.
     if (status.value === 'online') {
-      status.value = 'degraded'
-      syncVueQuery()
+      leaveOnline()
       scheduleHeartbeat(0)
     }
   }
