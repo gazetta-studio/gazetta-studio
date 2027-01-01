@@ -75,6 +75,16 @@ describe('selectRecipe — mechanical-cleanup for pure deletions', () => {
     ).toBe('mechanical-cleanup')
   })
 
+  it('does not read words that only start like a verb (fixture, address) as behavior changes', () => {
+    expect(
+      isPureDeletionCandidate({
+        type: 'tests',
+        summary: 'unused fixture',
+        suggested_action: 'delete the unused fixture file and the stale address constant',
+      }),
+    ).toBe(true)
+  })
+
   it('keeps a coverage-gap candidate on coverage-shape', () => {
     expect(selectRecipe(COVERAGE_GAP)).toBe('coverage-shape')
   })
@@ -88,6 +98,12 @@ describe('selectRecipe — falls through when the deletion is not clearly inert'
     ['comments', 'stale comment', 'remove the stale comment and rewrite the function signature'],
     ['comments', 'obsolete JSDoc', 'remove the obsolete JSDoc and replace it with a note about locales'],
     ['correctness', 'unused export', 'delete the unused export and return null from resolve instead'],
+    // Inflected behavior-changing verbs count too.
+    ['correctness', 'dead branch', 'remove the dead branch so resolve returns null'],
+    ['tests', 'redundant check', 'delete the redundant check; the test then expects an error'],
+    ['correctness', 'unused guard', 'drop the unused guard that rejects empty names'],
+    ['comments', 'stale comment', 'remove the stale comment, which changes the rendered docs'],
+    ['correctness', 'dead code', 'remove the dead code and fixed the caller'],
     // A deletion verb but no claim that what goes is inert.
     ['tests', 'test exceeds 200 lines', 'remove the second describe block'],
     // Not a deletion at all.
