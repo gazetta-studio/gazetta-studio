@@ -5,6 +5,8 @@
   "reporters": ["html", "clear-text", "progress"],
   "testRunner": "vitest",
   "checkers": ["typescript"],
+  "_comment_plugins": "Stryker's default finds only plugins installed next to its core. npm nests the TypeScript checker in this package (its TypeScript differs from the root's), so it is named by path. tests/stryker-config.test.ts fails when an install moves one.",
+  "plugins": ["@stryker-mutator/vitest-runner", "./node_modules/@stryker-mutator/typescript-checker/dist/src/index.js"],
   "tsconfigFile": "tsconfig.json",
   "coverageAnalysis": "perTest",
   "_comment_inPlace": "inPlace:true skips the sandbox copy. Several tests reference ../../examples/starter and ../../../apps — sandbox would orphan those paths. Stryker keeps originals in .stryker-tmp and restores them on exit.",

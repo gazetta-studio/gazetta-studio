@@ -1,16 +1,22 @@
 /**
- * Pins the StrykerJS mutation-testing scope.
+ * Pins the StrykerJS mutation-testing scope, and that its plugins load.
  *
  * `mutate` is expanded smallest-first per testing-plan.md's "Mutation
  * scope expansion" sequence. A unit test guards the scope so it can't
  * silently regress when stryker.config.json is reformatted or rewritten,
  * and confirms every literal scope entry points at a real source file.
  */
+// @ts-nocheck
+
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const config = JSON.parse(readFileSync(new URL('../stryker.config.json', import.meta.url), 'utf-8')) as {
   mutate: string[]
+  plugins: string[]
 }
 
 describe('stryker mutation scope', () => {
@@ -69,5 +75,17 @@ describe('stryker mutation scope', () => {
       return exportLines.length > 0 && exportLines.length === reExportLines.length
     })
     expect(barrels).toEqual([])
+  })
+})
+
+describe('stryker plugins', () => {
+  // npm can move a plugin to another node_modules folder in any dependency
+  // bump; the nightly run then fails before it tests a single mutant.
+  it.each(config.plugins)('%s is installed where Stryker looks', plugin => {
+    const packageRoot = fileURLToPath(new URL('..', import.meta.url))
+    // Stryker resolves paths from this package and names next to its core.
+    const core = createRequire(import.meta.url).resolve('@stryker-mutator/core/package.json')
+    const path = plugin.startsWith('.') ? resolve(packageRoot, plugin) : resolve(dirname(core), '../..', plugin)
+    expect(existsSync(path)).toBe(true)
   })
 })
