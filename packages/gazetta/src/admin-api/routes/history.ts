@@ -186,14 +186,25 @@ export function historyRoutes(
       })
       return problem(c, 409, 'CONFLICT', reason)
     }
-    const restored = await restoreRevision({
-      history,
-      contentRoot,
-      revisionId: list[1].id,
-      message: `Undo ${list[0].operation} (rev ${list[0].id})`,
-      flattenStaticPages: getType(config) === 'static' && !isEditable(config),
-      siteManifest: source.manifest,
-    })
+    let restored: Awaited<ReturnType<typeof restoreRevision>>
+    try {
+      restored = await restoreRevision({
+        history,
+        contentRoot,
+        revisionId: list[1].id,
+        message: `Undo ${list[0].operation} (rev ${list[0].id})`,
+        flattenStaticPages: getType(config) === 'static' && !isEditable(config),
+        siteManifest: source.manifest,
+      })
+    } catch (err) {
+      await c.var.audit.record({
+        action: 'restore',
+        outcome: 'write-failed',
+        scope: { kind: 'site' },
+        metadata: { targetName, restoredFrom: list[1].id, reason: (err as Error).message },
+      })
+      throw err
+    }
     await afterRestore(source, targetName, restored.items)
     await c.var.audit.record({
       action: 'restore',
@@ -215,8 +226,9 @@ export function historyRoutes(
     if (resolved.kind === 'err') return problemFrom(c, resolved.status, resolved.body)
     const { history, contentRoot, config } = resolved
 
+    let restored: Awaited<ReturnType<typeof restoreRevision>>
     try {
-      const restored = await restoreRevision({
+      restored = await restoreRevision({
         history,
         contentRoot,
         revisionId,
@@ -224,14 +236,6 @@ export function historyRoutes(
         flattenStaticPages: getType(config) === 'static' && !isEditable(config),
         siteManifest: source.manifest,
       })
-      await afterRestore(source, targetName, restored.items)
-      await c.var.audit.record({
-        action: 'restore',
-        outcome: 'success',
-        scope: { kind: 'site' },
-        metadata: { targetName, restoredFrom: revisionId },
-      })
-      return c.json({ revision: restored, restoredFrom: revisionId }, 200)
     } catch (err) {
       // readRevision throws ENOENT-style errors when the id doesn't
       // exist — treat as a 404 so clients can render a helpful message.
@@ -244,6 +248,14 @@ export function historyRoutes(
       })
       return problem(c, 404, 'NOT_FOUND', reason)
     }
+    await afterRestore(source, targetName, restored.items)
+    await c.var.audit.record({
+      action: 'restore',
+      outcome: 'success',
+      scope: { kind: 'site' },
+      metadata: { targetName, restoredFrom: revisionId },
+    })
+    return c.json({ revision: restored, restoredFrom: revisionId }, 200)
   })
 
   return app

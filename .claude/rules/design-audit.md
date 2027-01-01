@@ -268,7 +268,7 @@ Every write **attempt** — success and write-class rejection:
 | `save` (page, fragment, or asset edit) | `success`, `validation-failed`, `forbidden`, `unauthenticated` |
 | `publish` (any target) | `success`, `write-failed`, `validation-failed`, `hook-cancelled`, `forbidden`, `unauthenticated` |
 | `delete` (page, fragment, or asset) | `success`, `forbidden`, `unauthenticated` |
-| `restore` (history rollback) | `success`, `write-failed` (nothing to undo, or an unknown revision; `metadata.reason`), `forbidden`, `unauthenticated` |
+| `restore` (history rollback) | `success`, `write-failed` (nothing to undo, an unknown revision, or a restore that fails; `metadata.reason`), `forbidden`, `unauthenticated` |
 | `archive` (archiving a page or fragment: `POST …/archive`, `DELETE` without `?permanent`, an alias edit, a create that replaces an archive; a refusal is recorded under the capability checked: `delete` for `DELETE`, `save` for alias edits and creates) | `success`, `forbidden`, `unauthenticated` |
 | `configure-roles` (`site.config.ts`'s `admin.auth.roleMapping` change) | `success`, `validation-failed`, `forbidden`, `unauthenticated` |
 | `sign-in` (a write request refused before a route is matched: the `GAZETTA_TOKEN` guard, or the identity provider rejecting the request) | `unauthenticated` |

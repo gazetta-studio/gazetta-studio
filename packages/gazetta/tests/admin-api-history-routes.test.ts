@@ -18,7 +18,7 @@
  *
  * Per rule 26: every test builds fresh memory storages and a fresh app.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
 import { historyRoutes } from '../src/admin-api/routes/history.js'
 import { ErrorResponseSchema, type ErrorResponse } from '../src/admin-api/schemas/error.js'
@@ -244,6 +244,23 @@ describe('POST /api/v1/history/undo', () => {
     ])
   })
 
+  it('audits an undo whose restore fails', async () => {
+    const storage = memoryStorage()
+    const { r2 } = await seedRevisions(storage)
+    const { app, events } = mount({ configs: { staging: config(storage) } })
+    vi.spyOn(storage, 'writeFile').mockRejectedValue(new Error('disk full'))
+    const res = await app.request('/api/v1/history/undo?target=staging', { method: 'POST' })
+    expect(res.status).toBe(500)
+    expect(events).toEqual([
+      {
+        action: 'restore',
+        outcome: 'write-failed',
+        scope: { kind: 'site' },
+        metadata: { targetName: 'staging', restoredFrom: r2.id, reason: 'disk full' },
+      },
+    ])
+  })
+
   it('restores the revision before head, records a rollback, and audits', async () => {
     const storage = memoryStorage()
     const { history, r2, r3 } = await seedRevisions(storage)
@@ -339,11 +356,14 @@ describe('POST /api/v1/history/restore', () => {
     expect(invalidated.sort()).toEqual(['fragments:', 'pages:'])
   })
 
-  it('404 with the error message for an unknown revision, and audits the failure', async () => {
+  it.each([
+    ['an invalid', 'rev-does-not-exist'],
+    ['an unused', 'rev-1000000000000-1-deadbeef'],
+  ])('404 with the error message for %s revision id, and audits the failure', async (_label, id) => {
     const storage = memoryStorage()
     await seedRevisions(storage)
     const { app, events } = mount({ configs: { staging: config(storage) } })
-    const res = await app.request('/api/v1/history/restore?target=staging&id=rev-does-not-exist', { method: 'POST' })
+    const res = await app.request(`/api/v1/history/restore?target=staging&id=${id}`, { method: 'POST' })
     expect(res.status).toBe(404)
     const body = await expectProblem(res, 'NOT_FOUND')
     expect(typeof body.detail).toBe('string')
@@ -353,7 +373,7 @@ describe('POST /api/v1/history/restore', () => {
         action: 'restore',
         outcome: 'write-failed',
         scope: { kind: 'site' },
-        metadata: { targetName: 'staging', restoredFrom: 'rev-does-not-exist', reason: body.detail },
+        metadata: { targetName: 'staging', restoredFrom: id, reason: body.detail },
       },
     ])
   })
