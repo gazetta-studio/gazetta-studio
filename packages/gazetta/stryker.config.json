@@ -9,6 +9,8 @@
   "plugins": ["@stryker-mutator/vitest-runner", "./node_modules/@stryker-mutator/typescript-checker/dist/src/index.js"],
   "tsconfigFile": "tsconfig.json",
   "coverageAnalysis": "perTest",
+  "_comment_ignoreStatic": "Static mutants sit in code that runs once at load, so Stryker reruns the whole suite for each: 27% of the mutants and about 87% of the run time on 2026-11-14, when no nightly run had finished for three weeks (#1838). They are not tested. Decided: maintainer, 2027-01-01 (#2124).",
+  "ignoreStatic": true,
   "_comment_inPlace": "inPlace:true skips the sandbox copy. Several tests reference ../../examples/starter and ../../../apps — sandbox would orphan those paths. Stryker keeps originals in .stryker-tmp and restores them on exit.",
   "inPlace": true,
   "mutate": [
