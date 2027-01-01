@@ -38,7 +38,7 @@
  * Outcome tag marker prefix for an escalation on a given cut issue.
  * The orchestrator appends `source=…` + `-->` to form the full tag.
  */
-export function escalationMarker(issueNumber: number): string {
+function escalationMarker(issueNumber: number): string {
   return `feature-bot: escalation issue=${issueNumber}`
 }
 
