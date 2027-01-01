@@ -1,5 +1,5 @@
 /**
- * `gazetta state remove <target> [site]` — delete history, audit, review
+ * `gazetta state remove [target] [site]` — delete history, audit, review
  * and CLI sign-ins from a target's storage (design-public-storage.md Q6). It's
  * how a target that kept state moves to public storage, and how a leak
  * is cleaned up. Works on any target; the confirmation, which names
@@ -33,9 +33,7 @@ async function askYesNo(question: string): Promise<boolean> {
 
 export async function runStateRemove(ctx: StateCommandContext, opts: StateRemoveOptions = {}): Promise<void> {
   const log = opts.log ?? (line => console.log(line))
-  const storage = ctx.config.storage as TargetConfig['storage'] & { init?: () => Promise<void> }
-  if (typeof storage.init === 'function') await storage.init()
-
+  const storage = ctx.config.storage
   const folders = await findSensitiveState(storage)
   const list = formatFolderList(folders)
   if (folders.length === 0) {

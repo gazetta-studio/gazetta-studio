@@ -271,7 +271,7 @@ Pick one, in this order of preference:
 npx gazetta state remove production
 ```
 
-It lists what it will delete and asks before deleting anything; that can't be undone, and undo and rollback stop working on that target. Other files under `.gazetta/` (dependency indices, the publish id) and your pages stay. In CI, pass `--yes`; without it the command stops and deletes nothing. It works on any target, public or private.
+It lists what it will delete and asks before deleting anything; that can't be undone, and undo and rollback stop working on that target. Other files under `.gazetta/` (dependency indices, the publish id) and your pages stay. In CI, pass `--yes`; without it the command stops and deletes nothing. It works on any target, public or private; on a site with one target you can leave the target name out.
 
 ### If it was already public
 
