@@ -64,10 +64,6 @@ export function readReviewerLog(absolutePath: string): ReviewerLogEntry[] {
   return shared.readReviewerLog<ReviewerLogEntry>(absolutePath)
 }
 
-export function tailReviewerLog(absolutePath: string, n: number): ReviewerLogEntry[] {
-  return shared.tailReviewerLog<ReviewerLogEntry>(absolutePath, n)
-}
-
 export const pruneReviewerLog = shared.pruneReviewerLog
 
 export const REVIEWER_LOG_PATH = 'bots/mutation-area-picker/reviewer-log.jsonl'
