@@ -64,8 +64,39 @@ const INERT_MARKER =
 
 // Any of these means the change does more than delete; the phrase
 // "no behavior change" is removed before this check.
-const BEHAVIOR_CHANGE =
-  /\b(add|adds|adding|replace|rewrite|change|update|fix|rename|move|extract|split|refactor|implement|introduce|convert|inline|instead|assert|assertion|expect|return|wire|swap)\b/i
+// Verbs are matched with their inflections ("returns", "changed",
+// "rejecting"); stems drop a trailing e so "changing" matches too.
+const BEHAVIOR_CHANGE_VERBS = [
+  'add',
+  'replac',
+  'rewrit',
+  'rewrote',
+  'rewritten',
+  'chang',
+  'updat',
+  'fix',
+  'renam',
+  'mov',
+  'extract',
+  'split',
+  'splitting',
+  'refactor',
+  'implement',
+  'introduc',
+  'convert',
+  'inlin',
+  'assert',
+  'expect',
+  'return',
+  'wir',
+  'swap',
+  'swapp',
+  'reject',
+]
+const BEHAVIOR_CHANGE = new RegExp(
+  `\\b(?:(?:${BEHAVIOR_CHANGE_VERBS.join('|')})(?:e|es|ed|ing|s)?|instead|assertion)\\b`,
+  'i',
+)
 
 /** True when the candidate describes a pure, no-behavior-change deletion. */
 export function isPureDeletionCandidate(candidate: RecipeInput): boolean {
