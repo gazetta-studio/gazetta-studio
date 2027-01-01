@@ -94,6 +94,7 @@ describe('selectRecipe — falls through when the deletion is not clearly inert'
   it.each([
     // Behavior-changing wording after a deletion verb.
     ['tests', 'dead test', 'remove the stale assertion on line 40'],
+    ['tests', 'redundant checks', 'delete the redundant assertions'],
     ['tests', 'redundant expect', 'delete the redundant expect() and add one for the error path'],
     ['comments', 'stale comment', 'remove the stale comment and rewrite the function signature'],
     ['comments', 'obsolete JSDoc', 'remove the obsolete JSDoc and replace it with a note about locales'],
@@ -111,7 +112,7 @@ describe('selectRecipe — falls through when the deletion is not clearly inert'
   ] as const)('%s: "%s" / "%s" keeps its type recipe', (type, summary, suggested_action) => {
     const candidate: RecipeInput = { type, summary, suggested_action }
     expect(isPureDeletionCandidate(candidate)).toBe(false)
-    expect(selectRecipe(candidate)).not.toBe('mechanical-cleanup')
+    expect(selectRecipe(candidate)).toBe(type === 'tests' ? 'coverage-shape' : 'tdd-first')
   })
 
   it.each(['security', 'architecture', 'types', 'style'] as const)(

@@ -94,7 +94,7 @@ const BEHAVIOR_CHANGE_VERBS = [
   'reject',
 ]
 const BEHAVIOR_CHANGE = new RegExp(
-  `\\b(?:(?:${BEHAVIOR_CHANGE_VERBS.join('|')})(?:e|es|ed|ing|s)?|instead|assertion)\\b`,
+  `\\b(?:(?:${BEHAVIOR_CHANGE_VERBS.join('|')})(?:e|es|ed|ing|s)?|instead|assertions?)\\b`,
   'i',
 )
 
