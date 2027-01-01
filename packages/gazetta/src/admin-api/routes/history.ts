@@ -30,6 +30,7 @@ import { problem, problemFrom } from '../problem.js'
 import type { ErrorCode } from '../schemas/error.js'
 import { apiApp, json, problems } from '../openapi.js'
 import type { ValidationScanner } from '../../validation/scanner.js'
+import { lazyTargetRegistry } from '../lazy-targets.js'
 import {
   HistoryListQuerySchema,
   HistoryRestoreQuerySchema,
@@ -109,38 +110,9 @@ export function historyRoutes(
     }
   }
 
-  let targets: Map<string, StorageProvider> | null = preInitTargets ?? null
-  let targetsInitPromise: Promise<Map<string, StorageProvider>> | null = null
-
-  /**
-   * Lazily build the cross-target registry on first call. Mirrors the
-   * pattern in publish.ts / compare.ts — the dev bootstrap pre-inits
-   * only the editable local target for startup speed; history endpoints
-   * can target any configured target (e.g. undo a publish on staging),
-   * so we lazy-init here on first use.
-   */
-  async function getTargets(projectSiteDir: string): Promise<Map<string, StorageProvider>> {
-    if (targets) return targets
-    if (!targetConfigs || Object.keys(targetConfigs).length === 0) {
-      targets = new Map()
-      return targets
-    }
-    // Assigned before any await so concurrent first requests share one init.
-    if (!targetsInitPromise) {
-      const configs = targetConfigs
-      targetsInitPromise = import('../../targets.js')
-        .then(({ createTargetRegistry }) => createTargetRegistry(configs))
-        .then(t => {
-          targets = t
-          return t
-        })
-        .catch(() => {
-          targets = new Map()
-          return new Map()
-        })
-    }
-    return targetsInitPromise
-  }
+  // History can target any configured target (e.g. undo a publish on
+  // staging), not only the pre-initialised editable one.
+  const getTargets = lazyTargetRegistry(preInitTargets, targetConfigs)
 
   type ResolveResult =
     | {
@@ -157,11 +129,11 @@ export function historyRoutes(
    * Returns an error object when the target isn't valid or has
    * history disabled — callers pass the result through `respond`.
    */
-  async function resolveHistory(targetName: string, projectSiteDir: string): Promise<ResolveResult> {
+  async function resolveHistory(targetName: string): Promise<ResolveResult> {
     if (!targetName) {
       return { kind: 'err', status: 400, body: { code: 'BAD_REQUEST', message: 'Missing "target" query parameter' } }
     }
-    const t = await getTargets(projectSiteDir)
+    const t = await getTargets()
     const storage = t.get(targetName)
     const config = targetConfigs?.[targetName]
     if (!storage || !config) {
@@ -184,7 +156,7 @@ export function historyRoutes(
     const source = await resolve(query.source)
     const targetName = query.target
     if (!targetName) return problem(c, 400, 'BAD_REQUEST', 'Missing "target" query parameter')
-    const resolved = await resolveHistory(targetName, source.projectSiteDir)
+    const resolved = await resolveHistory(targetName)
     if (resolved.kind === 'err') return problemFrom(c, resolved.status, resolved.body)
     const limit = Number(query.limit ?? '50')
     const revisions = await resolved.history.listRevisions(limit)
@@ -196,7 +168,7 @@ export function historyRoutes(
     const source = await resolve(query.source)
     const targetName = query.target
     if (!targetName) return problem(c, 400, 'BAD_REQUEST', 'Missing "target" query parameter')
-    const resolved = await resolveHistory(targetName, source.projectSiteDir)
+    const resolved = await resolveHistory(targetName)
     if (resolved.kind === 'err') return problemFrom(c, resolved.status, resolved.body)
     const { history, contentRoot, config } = resolved
 
@@ -232,7 +204,7 @@ export function historyRoutes(
     const revisionId = query.id
     if (!targetName) return problem(c, 400, 'BAD_REQUEST', 'Missing "target" query parameter')
     if (!revisionId) return problem(c, 400, 'BAD_REQUEST', 'Missing "id" query parameter')
-    const resolved = await resolveHistory(targetName, source.projectSiteDir)
+    const resolved = await resolveHistory(targetName)
     if (resolved.kind === 'err') return problemFrom(c, resolved.status, resolved.body)
     const { history, contentRoot, config } = resolved
 
