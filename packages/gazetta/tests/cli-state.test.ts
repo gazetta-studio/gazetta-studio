@@ -69,4 +69,16 @@ describe('gazetta state remove', () => {
     expect(t.lines.join('\n')).toContain('Nothing to remove')
     expect(t.keys()).toEqual(Object.keys(kept).sort())
   })
+
+  it("doesn't call the storage's init(), which creates buckets on S3 and Azure", async () => {
+    vi.stubEnv('CI', 'true')
+    const t = setup()
+    const init = vi.fn(async () => {})
+    await runStateRemove(
+      { ...t.ctx, config: { storage: Object.assign(t.storage, { init }) } },
+      { yes: true, log: t.log },
+    )
+    expect(init).not.toHaveBeenCalled()
+    expect(t.keys()).toEqual(Object.keys(kept).sort())
+  })
 })
