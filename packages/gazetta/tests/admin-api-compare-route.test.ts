@@ -6,9 +6,11 @@
  * Each test builds fresh `memoryStorage()` source and target (rule 26).
  */
 import { describe, expect, it } from 'vitest'
-import type { Hono } from 'hono'
+import { Hono } from 'hono'
 import { createAdminApp } from '../src/admin-api/index.js'
-import { createSourceContext } from '../src/admin-api/source-context.js'
+import { createSourceContext, staticSourceResolver } from '../src/admin-api/source-context.js'
+import { compareRoutes } from '../src/admin-api/routes/compare.js'
+import { principalMiddleware } from '../src/admin-api/middleware/principal.js'
 import { compareTargets } from '../src/compare.js'
 import { memoryStorage, type MemoryStorage } from './_helpers/memory-storage.js'
 import { starterTemplatesDir } from './_helpers/starter.js'
@@ -115,5 +117,42 @@ describe('GET /api/v1/compare', { timeout: 30_000 }, () => {
     const res = await app.request('/api/v1/compare')
     expect(res.status).toBe(400)
     expect(await res.json()).toMatchObject({ code: 'BAD_REQUEST', detail: 'Missing "target" query parameter' })
+  })
+})
+
+describe('lazy target registry', () => {
+  it('initialises the registry once for concurrent first requests', async () => {
+    const source = memoryStorage()
+    const staging = memoryStorage()
+    let inits = 0
+    const counted = Object.assign(Object.create(staging) as typeof staging, {
+      init: async () => {
+        inits++
+      },
+    })
+    const ctx = createSourceContext({ storage: source, siteDir: '', projectSiteDir: '/test-project' })
+    const app = new Hono()
+    app.use('/api/*', principalMiddleware())
+    // No pre-initialised targets: the first requests build the registry.
+    app.route(
+      '/api/v1',
+      compareRoutes(
+        staticSourceResolver(ctx),
+        undefined,
+        { staging: { storage: counted, publicStorage: false, type: 'esi', environment: 'staging' } },
+        starterTemplatesDir,
+        async () => [],
+      ),
+    )
+    const [a, b] = await Promise.all([
+      app.request('/api/v1/compare?target=staging'),
+      app.request('/api/v1/compare?target=staging'),
+    ])
+    expect(a.status, await a.clone().text()).toBe(200)
+    expect(b.status).toBe(200)
+    expect(inits).toBe(1)
+    // A later request reuses the resolved registry.
+    expect((await app.request('/api/v1/compare?target=staging')).status).toBe(200)
+    expect(inits).toBe(1)
   })
 })
