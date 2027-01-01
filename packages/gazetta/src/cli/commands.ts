@@ -201,7 +201,7 @@ async function resolveSiteDirForCommand(cmd: string, parsed: { positional: reado
     return resolveSiteDir(parsed.positional[1 + requiredArgs + 1], command)
   }
 
-  // `state remove <target> [site]`: site at positional[2].
+  // `state remove [target] [site]`: site at positional[2].
   if (cmd === 'state') return resolveSiteDir(parsed.positional[2], command)
 
   // Unknown command → auto-detect (main's switch will reject with a
@@ -254,7 +254,7 @@ function printHelp() {
                                     Unarchive an item (back to live)
     gazetta archive rename <oldname> <newname> [--kind=...] [--no-keep-alias] [target] [site]
                                     Rename a live item; keeps the redirect by default
-    gazetta state remove <target> [site]
+    gazetta state remove [target] [site]
                                     Delete history, audit, review and CLI sign-ins from a target's storage
     gazetta agents update           Refresh Gazetta's section of AGENTS.md from the installed package
     gazetta help                    Show this help message
@@ -2197,15 +2197,20 @@ async function main() {
     const targetArg = parsed.positional[trailingStart]
     targetName = targetArg ? await resolveTarget(targetArg, siteDir, command) : undefined
   } else if (command === 'state') {
-    // gazetta state remove <target> [site]
+    // gazetta state remove [target] [site]
     const [subcmd, targetArg] = parsed.positional
-    if (subcmd !== 'remove' || !targetArg) {
-      console.error(`  Usage: gazetta state remove <target> [site]\n`)
+    if (subcmd !== 'remove') {
+      console.error(`  Usage: gazetta state remove [target] [site]\n`)
       printHelp()
       process.exit(1)
       return
     }
     targetName = await resolveTarget(targetArg, siteDir, command)
+    if (!targetName) {
+      console.error(`\n  Error: no targets in site.config.ts.\n`)
+      process.exit(1)
+      return
+    }
   } else {
     console.error(`  Unknown command: ${command}\n`)
     printHelp()

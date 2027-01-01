@@ -85,9 +85,7 @@ export function logNoAuditHome(
 /** Validators don't throw, so a storage failure comes back as a message for the issue. */
 async function sensitiveStateOf(target: TargetConfig): Promise<{ folders: string[]; error?: string }> {
   try {
-    const storage = target.storage as TargetConfig['storage'] & { init?: () => Promise<void> }
-    if (typeof storage.init === 'function') await storage.init()
-    return { folders: await findSensitiveState(storage) }
+    return { folders: await findSensitiveState(target.storage) }
   } catch (err) {
     return { folders: [], error: (err as Error).message }
   }

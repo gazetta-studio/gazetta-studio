@@ -8,26 +8,31 @@ import { SENSITIVE_STATE_FOLDERS, type StateFolder, stateFolderPath } from './st
 import type { StorageProvider } from './types.js'
 
 /**
- * The sensitive folders present in `storage`, in registry order. A
- * folder counts as present when listing it returns at least one entry;
- * `exists()` alone can't tell, since object stores have no directory
- * objects. A listing that fails counts as absent only when the provider
- * also reports the path missing; any other failure propagates.
+ * The sensitive folders present in `storage`, in registry order. Reads
+ * only: never creates a bucket or container.
+ *
+ * On object storage a folder is present when any key sits under it, so
+ * one `exists()` probe per folder answers without paging through every
+ * blob. A filesystem can hold an empty directory, which `exists()` would
+ * count, so there a folder counts only when listing it returns an entry;
+ * a listing that fails counts as absent only when the path is missing.
  */
 export async function findSensitiveState(storage: StorageProvider): Promise<StateFolder[]> {
   const present: StateFolder[] = []
   for (const folder of SENSITIVE_STATE_FOLDERS) {
-    const path = stateFolderPath(folder)
-    let entries: readonly unknown[]
-    try {
-      entries = await storage.readDir(path)
-    } catch (err) {
-      if (await storage.exists(path)) throw err
-      continue
-    }
-    if (entries.length > 0) present.push(folder)
+    if (await holdsState(storage, stateFolderPath(folder))) present.push(folder)
   }
   return present
+}
+
+async function holdsState(storage: StorageProvider, path: string): Promise<boolean> {
+  if (storage.kind !== 'filesystem') return storage.exists(path)
+  try {
+    return (await storage.readDir(path)).length > 0
+  } catch (err) {
+    if (await storage.exists(path)) throw err
+    return false
+  }
 }
 
 /** Delete the given sensitive folders, recursively. Refuses any other folder. */

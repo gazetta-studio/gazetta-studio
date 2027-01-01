@@ -95,14 +95,20 @@ export function createS3Provider(options: S3ProviderOptions): StorageProvider & 
         return true
       } catch {
         // Check if it's a "directory"
-        const response = await client.send(
-          new ListObjectsV2Command({
-            Bucket: bucket,
-            Prefix: normalizePath(path) + '/',
-            MaxKeys: 1,
-          }),
-        )
-        return (response.Contents?.length ?? 0) > 0
+        try {
+          const response = await client.send(
+            new ListObjectsV2Command({
+              Bucket: bucket,
+              Prefix: normalizePath(path) + '/',
+              MaxKeys: 1,
+            }),
+          )
+          return (response.Contents?.length ?? 0) > 0
+        } catch (err) {
+          // Nothing can exist in a bucket that doesn't.
+          if ((err as { name?: string }).name === 'NoSuchBucket') return false
+          throw err
+        }
       }
     },
 
