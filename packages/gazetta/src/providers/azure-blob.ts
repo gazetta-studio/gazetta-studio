@@ -68,8 +68,8 @@ export function createAzureBlobProvider(
       // Check if it's a "directory" (any blobs with this prefix)
       const prefix = normalizePath(path) + '/'
       try {
-        for await (const _blob of containerClient.listBlobsFlat({ prefix })) {
-          return true
+        for await (const page of containerClient.listBlobsFlat({ prefix }).byPage({ maxPageSize: 1 })) {
+          if (page.segment.blobItems.length > 0) return true
         }
       } catch (err) {
         // Nothing can exist in a container that doesn't.

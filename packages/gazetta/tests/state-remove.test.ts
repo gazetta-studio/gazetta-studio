@@ -70,6 +70,13 @@ describe('findSensitiveState', () => {
     expect(exists).toHaveBeenCalledTimes(SENSITIVE_STATE_FOLDERS.length)
   })
 
+  it("lists a custom provider's folders, whose exists() may know only exact paths", async () => {
+    const storage = memoryStorage()
+    storage.seed({ '.gazetta/history/index.json': '[]' })
+    const custom = { ...storage, kind: undefined, exists: async () => false }
+    expect(await findSensitiveState(custom)).toEqual(['history'])
+  })
+
   it('treats an empty directory on the filesystem as absent', async () => {
     const root = tempDir(`state-remove-${Math.random().toString(36).slice(2)}`)
     tempRoots.push(root)

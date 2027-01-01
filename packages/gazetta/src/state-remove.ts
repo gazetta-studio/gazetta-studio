@@ -7,14 +7,18 @@
 import { SENSITIVE_STATE_FOLDERS, type StateFolder, stateFolderPath } from './state-folders.js'
 import type { StorageProvider } from './types.js'
 
+/** Built-in object stores: `exists()` on a folder lists at most one key. */
+const OBJECT_STORES: ReadonlySet<string> = new Set(['r2', 's3', 'azure'])
+
 /**
  * The sensitive folders present in `storage`, in registry order. Reads
  * only: never creates a bucket or container.
  *
- * On object storage a folder is present when any key sits under it, so
- * one `exists()` probe per folder answers without paging through every
- * blob. A filesystem can hold an empty directory, which `exists()` would
- * count, so there a folder counts only when listing it returns an entry;
+ * On the built-in object stores a folder is present when any key sits
+ * under it, so one `exists()` probe per folder answers without paging
+ * through every blob. A filesystem can hold an empty directory, which `exists()` would
+ * count, and a custom provider's `exists()` may know only exact paths, so
+ * there a folder counts only when listing it returns an entry;
  * a listing that fails counts as absent only when the path is missing.
  */
 export async function findSensitiveState(storage: StorageProvider): Promise<StateFolder[]> {
@@ -26,7 +30,7 @@ export async function findSensitiveState(storage: StorageProvider): Promise<Stat
 }
 
 async function holdsState(storage: StorageProvider, path: string): Promise<boolean> {
-  if (storage.kind !== 'filesystem') return storage.exists(path)
+  if (storage.kind && OBJECT_STORES.has(storage.kind)) return storage.exists(path)
   try {
     return (await storage.readDir(path)).length > 0
   } catch (err) {

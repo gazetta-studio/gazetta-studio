@@ -201,8 +201,13 @@ async function resolveSiteDirForCommand(cmd: string, parsed: { positional: reado
     return resolveSiteDir(parsed.positional[1 + requiredArgs + 1], command)
   }
 
-  // `state remove [target] [site]`: site at positional[2].
-  if (cmd === 'state') return resolveSiteDir(parsed.positional[2], command)
+  // `state remove [target|site] [site]`: site is positional[1] when
+  // site-shaped, else positional[2].
+  if (cmd === 'state') {
+    const second = parsed.positional[1]
+    const secondIsSite = second && (second.includes('/') || hasSiteConfig(resolve(second)))
+    return resolveSiteDir(secondIsSite ? second : parsed.positional[2], command)
+  }
 
   // Unknown command → auto-detect (main's switch will reject with a
   // clear "Unknown command" error after env-load runs).
@@ -2205,7 +2210,8 @@ async function main() {
       process.exit(1)
       return
     }
-    targetName = await resolveTarget(targetArg, siteDir, command)
+    const argIsSite = targetArg && (targetArg.includes('/') || hasSiteConfig(resolve(targetArg)))
+    targetName = await resolveTarget(argIsSite ? undefined : targetArg, siteDir, command)
     if (!targetName) {
       console.error(`\n  Error: no targets in site.config.ts.\n`)
       process.exit(1)
