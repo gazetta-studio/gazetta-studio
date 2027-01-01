@@ -177,7 +177,14 @@ export function historyRoutes(
     // a clear 409) otherwise.
     const list = await history.listRevisions(2)
     if (list.length < 2) {
-      return problem(c, 409, 'CONFLICT', 'Nothing to undo — no prior revision on this target')
+      const reason = 'Nothing to undo — no prior revision on this target'
+      await c.var.audit.record({
+        action: 'restore',
+        outcome: 'write-failed',
+        scope: { kind: 'site' },
+        metadata: { targetName, reason },
+      })
+      return problem(c, 409, 'CONFLICT', reason)
     }
     const restored = await restoreRevision({
       history,
@@ -228,7 +235,14 @@ export function historyRoutes(
     } catch (err) {
       // readRevision throws ENOENT-style errors when the id doesn't
       // exist — treat as a 404 so clients can render a helpful message.
-      return problem(c, 404, 'NOT_FOUND', (err as Error).message)
+      const reason = (err as Error).message
+      await c.var.audit.record({
+        action: 'restore',
+        outcome: 'write-failed',
+        scope: { kind: 'site' },
+        metadata: { targetName, restoredFrom: revisionId, reason },
+      })
+      return problem(c, 404, 'NOT_FOUND', reason)
     }
   })
 
