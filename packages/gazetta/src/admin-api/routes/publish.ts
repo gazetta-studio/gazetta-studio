@@ -48,6 +48,7 @@ import type { AuditContext, RecordEventInput } from '../../audit/index.js'
 import { TargetInfoSchema } from '../schemas/targets.js'
 import { DependentsResponseSchema } from '../schemas/dependents.js'
 import { FetchResponseSchema } from '../schemas/fetch.js'
+import { lazyTargetRegistry } from '../lazy-targets.js'
 import {
   DependentsQuerySchema,
   FetchRequestSchema,
@@ -403,31 +404,7 @@ export function publishRoutes(
     return blocked
   }
 
-  // Background target initialization — lazy, needs the resolved source's
-  // projectSiteDir to resolve filesystem target paths. We call resolve()
-  // once with undefined (→ default editable) to obtain projectSiteDir.
-  let targets: Map<string, StorageProvider> | null = preInitTargets ?? null
-  let initPromise: Promise<Map<string, StorageProvider>> | null = null
-
-  async function getTargets(): Promise<Map<string, StorageProvider>> {
-    if (targets) return targets
-    if (!targetConfigs || Object.keys(targetConfigs).length === 0) {
-      targets = new Map()
-      return targets
-    }
-    if (!initPromise) {
-      initPromise = (async () => {
-        const { createTargetRegistry } = await import('../../targets.js')
-        const t = await createTargetRegistry(targetConfigs)
-        targets = t
-        return t
-      })().catch(() => {
-        targets = new Map()
-        return targets
-      })
-    }
-    return initPromise
-  }
+  const getTargets = lazyTargetRegistry(preInitTargets, targetConfigs)
 
   function getTargetConfig(name: string): TargetConfig | undefined {
     return targetConfigs?.[name]

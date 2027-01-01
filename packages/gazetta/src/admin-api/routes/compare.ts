@@ -7,6 +7,7 @@ import type { TemplateInfo } from '../../templates-scan.js'
 import type { SourceContextResolver } from '../source-context.js'
 import { requireCapability } from '../middleware/capability.js'
 import { problem } from '../problem.js'
+import { lazyTargetRegistry } from '../lazy-targets.js'
 import { apiApp, json, problems } from '../openapi.js'
 import { CompareQuerySchema, CompareResultSchema } from '../schemas/compare.js'
 
@@ -31,29 +32,7 @@ export function compareRoutes(
 ) {
   const app = apiApp()
 
-  let targets: Map<string, StorageProvider> | null = preInitTargets ?? null
-  let targetsInitPromise: Promise<Map<string, StorageProvider>> | null = null
-
-  async function getTargets(projectSiteDir: string): Promise<Map<string, StorageProvider>> {
-    if (targets) return targets
-    if (!targetConfigs || Object.keys(targetConfigs).length === 0) {
-      targets = new Map()
-      return targets
-    }
-    if (!targetsInitPromise) {
-      const { createTargetRegistry } = await import('../../targets.js')
-      targetsInitPromise = createTargetRegistry(targetConfigs)
-        .then(t => {
-          targets = t
-          return t
-        })
-        .catch(() => {
-          targets = new Map()
-          return new Map()
-        })
-    }
-    return targetsInitPromise
-  }
+  const getTargets = lazyTargetRegistry(preInitTargets, targetConfigs)
 
   app.openapi(compare, async c => {
     const query = c.req.valid('query')
@@ -66,7 +45,7 @@ export function compareRoutes(
     const source = await resolve(query.source)
     const { projectSiteDir } = source
 
-    const t = await getTargets(projectSiteDir)
+    const t = await getTargets()
     const targetStorage = t.get(targetName)
     if (!targetStorage) return problem(c, 400, 'BAD_REQUEST', `Unknown target: ${targetName}`)
 
