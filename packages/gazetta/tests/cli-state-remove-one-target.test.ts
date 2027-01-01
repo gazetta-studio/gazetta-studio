@@ -64,8 +64,11 @@ describe('gazetta state remove on a one-target site', { timeout: 120000 }, () =>
     await rm(projectDir, { recursive: true, force: true })
   })
 
-  it('uses the only target when none is given', async () => {
-    const res = await runCli(projectDir, ['state', 'remove', '--yes'])
+  it.each([
+    ['no argument', []],
+    ['only a site', ['sites/main']],
+  ])('uses the only target when given %s', async (_label, siteArgs) => {
+    const res = await runCli(projectDir, ['state', 'remove', ...siteArgs, '--yes'])
     expect(res.output).toMatch(/Removed history\b.* from `local`/)
     expect(res.code).toBe(0)
     const gazettaDir = await readdir(join(projectDir, 'sites/main/targets/local/.gazetta'))
