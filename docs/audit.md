@@ -82,7 +82,7 @@ Recorded outcomes:
 | `unauthenticated`   | A write came with no identity and was refused                                     |
 | `hook-cancelled`    | A `before*` hook threw, cancelling the save or publish (also on the `hook-fired` event) |
 | `timeout`           | A hook ran past its time limit (`hook-fired` events)                              |
-| `write-failed`      | A publish didn't reach every item on that target; `metadata.failedItems` lists the items and why. Also the second event when a write fails after strict mode recorded it |
+| `write-failed`      | A publish didn't reach every item on that target; `metadata.failedItems` lists the items and why. Also a history undo or restore that didn't run (nothing to undo, or an unknown revision), with `metadata.reason`, and the second event when a write fails after strict mode recorded it |
 
 `forbidden` and `unauthenticated` are recorded for write attempts only (`edit:`, `delete:`, `archive:`, `publish:` and `restore:history` checks; an `archive:` refusal is recorded as `archive`). A refused read, such as a `403` from `GET /api/v1/audit`, isn't recorded.
 
