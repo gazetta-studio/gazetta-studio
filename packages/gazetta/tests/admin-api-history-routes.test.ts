@@ -234,7 +234,14 @@ describe('POST /api/v1/history/undo', () => {
     const res = await app.request('/api/v1/history/undo?target=staging', { method: 'POST' })
     expect(res.status).toBe(409)
     await expectProblem(res, 'CONFLICT', 'Nothing to undo — no prior revision on this target')
-    expect(events).toEqual([])
+    expect(events).toEqual([
+      {
+        action: 'restore',
+        outcome: 'write-failed',
+        scope: { kind: 'site' },
+        metadata: { targetName: 'staging', reason: 'Nothing to undo — no prior revision on this target' },
+      },
+    ])
   })
 
   it('restores the revision before head, records a rollback, and audits', async () => {
@@ -332,7 +339,7 @@ describe('POST /api/v1/history/restore', () => {
     expect(invalidated.sort()).toEqual(['fragments:', 'pages:'])
   })
 
-  it('404 with the error message for an unknown revision, without auditing', async () => {
+  it('404 with the error message for an unknown revision, and audits the failure', async () => {
     const storage = memoryStorage()
     await seedRevisions(storage)
     const { app, events } = mount({ configs: { staging: config(storage) } })
@@ -341,6 +348,13 @@ describe('POST /api/v1/history/restore', () => {
     const body = await expectProblem(res, 'NOT_FOUND')
     expect(typeof body.detail).toBe('string')
     expect((body.detail as string).length).toBeGreaterThan(0)
-    expect(events).toEqual([])
+    expect(events).toEqual([
+      {
+        action: 'restore',
+        outcome: 'write-failed',
+        scope: { kind: 'site' },
+        metadata: { targetName: 'staging', restoredFrom: 'rev-does-not-exist', reason: body.detail },
+      },
+    ])
   })
 })
