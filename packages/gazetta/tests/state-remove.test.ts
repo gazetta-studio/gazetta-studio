@@ -1,9 +1,10 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { filesystemStorage } from '../src/providers/factories.js'
 import { createFilesystemProvider } from '../src/providers/filesystem.js'
 import { findSensitiveState, formatFolderList, removeSensitiveState } from '../src/state-remove.js'
-import type { StateFolder } from '../src/state-folders.js'
+import { SENSITIVE_STATE_FOLDERS, type StateFolder } from '../src/state-folders.js'
 import type { StorageProvider } from '../src/types.js'
 import { memoryStorage } from './_helpers/memory-storage.js'
 import { tempDir } from './_helpers/temp.js'
@@ -57,9 +58,40 @@ describe('findSensitiveState', () => {
     expect(await findSensitiveState(createFilesystemProvider(root))).toEqual(['audit'])
   })
 
-  it('surfaces a listing error other than not-found', async () => {
+  // A full listing pages through every history blob on cloud storage; one key per folder is enough.
+  it('checks object storage with one existence probe per folder and no listing', async () => {
+    const storage = memoryStorage()
+    storage.seed({ ...safeAndContent, '.gazetta/history/objects/ab/cd': 'x', '.gazetta/audit/a.json': '{}' })
+    const objectStore = { ...storage, kind: 's3' as const }
+    const readDir = vi.spyOn(objectStore, 'readDir')
+    const exists = vi.spyOn(objectStore, 'exists')
+    expect(await findSensitiveState(objectStore)).toEqual(['history', 'audit'])
+    expect(readDir).not.toHaveBeenCalled()
+    expect(exists).toHaveBeenCalledTimes(SENSITIVE_STATE_FOLDERS.length)
+  })
+
+  it('treats an empty directory on the filesystem as absent', async () => {
+    const root = tempDir(`state-remove-${Math.random().toString(36).slice(2)}`)
+    tempRoots.push(root)
+    await mkdir(join(root, '.gazetta/history'), { recursive: true })
+    expect(await findSensitiveState(filesystemStorage({ path: root }))).toEqual([])
+  })
+
+  it('surfaces an existence-check error on object storage', async () => {
     const storage = {
       ...memoryStorage(),
+      kind: 'r2' as const,
+      async exists() {
+        throw new Error('AccessDenied')
+      },
+    } as StorageProvider
+    await expect(findSensitiveState(storage)).rejects.toThrow('AccessDenied')
+  })
+
+  it('surfaces a listing error other than not-found on the filesystem', async () => {
+    const storage = {
+      ...memoryStorage(),
+      kind: 'filesystem' as const,
       async readDir() {
         throw new Error('EACCES: permission denied')
       },

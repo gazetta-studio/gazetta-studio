@@ -153,10 +153,26 @@ describe('public-storage-config', () => {
   it('reports an error instead of throwing when the storage cannot be read', async () => {
     const storage = cloud()
     vi.spyOn(storage, 'readDir').mockRejectedValue(new Error('EACCES'))
-    vi.spyOn(storage, 'exists').mockResolvedValue(true)
+    vi.spyOn(storage, 'exists').mockRejectedValue(new Error('EACCES'))
     const issues = await run({ production: { storage, publicStorage: true } })
     expect(issues).toEqual([expect.objectContaining({ severity: 'error' })])
     expect(issues[0].message).toContain("Couldn't check `production`'s storage")
+  })
+
+  // A read-only check: on S3 `init()` creates the bucket, on Azure the container.
+  it("never calls the storage's init(), so a mistyped bucket isn't created", async () => {
+    const init = vi.fn(async () => {})
+    const storage = Object.assign(cloud({ '.gazetta/history/index.json': '[]' }), { init })
+    const issues = await run({ production: { storage, publicStorage: true } })
+    expect(init).not.toHaveBeenCalled()
+    expect(issues).toEqual([expect.objectContaining({ severity: 'error', subject: expect.any(String) })])
+  })
+
+  it('passes a public target whose bucket or container does not exist yet', async () => {
+    const storage = cloud()
+    vi.spyOn(storage, 'readDir').mockRejectedValue(new Error('NoSuchBucket'))
+    vi.spyOn(storage, 'exists').mockResolvedValue(false)
+    expect(await run({ production: { storage, publicStorage: true } })).toEqual([])
   })
 
   it('logs the info line once per assumed-public target at admin boot', () => {
