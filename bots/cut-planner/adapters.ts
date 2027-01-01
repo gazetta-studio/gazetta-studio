@@ -14,7 +14,7 @@ import type { Mode } from './plan-output.js'
 import { composePrompt, type PromptTemplates } from './prompt.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-export const TRANSCRIPTS_DIR = resolve(HERE, '../transcripts')
+const TRANSCRIPTS_DIR = resolve(HERE, '../transcripts')
 export const REPO_ROOT = resolve(HERE, '../..')
 
 export function octokitGitHub(octokit: ReturnType<typeof octokitFromEnv>, repo: RepoIdentity): GitHubPort {
